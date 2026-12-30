@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RailwayShared\RailwayShared.csproj" />
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+  </ItemGroup>
+  <!-- Shadery překládá editor, simulátor si je jen zkopíruje -->
+  <ItemGroup>
+    <ProjectReference Include="..\OdjezdEditor\OdjezdEditor.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Target Name="CopyShaders" AfterTargets="Build">
+    <ItemGroup>
+      <ShaderFiles Include="..\OdjezdEditor\bin\$(Configuration)\$(TargetFramework)\Content\Shaders\*.xnb" />
+    </ItemGroup>
+    <Error Condition="'@(ShaderFiles)' == ''" Text="Přeložené shadery editoru nebyly nalezeny." />
+    <Copy SourceFiles="@(ShaderFiles)" DestinationFolder="$(OutDir)Content\Shaders" />
+  </Target>
+</Project>

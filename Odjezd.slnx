@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="OdjezdEditor/OdjezdEditor.csproj" />
+  <Project Path="RailwayShared/RailwayShared.csproj" />
+  <Project Path="RailwaySimulator/RailwaySimulator.csproj" />
+</Solution>

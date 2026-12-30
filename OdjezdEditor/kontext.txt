@@ -1,0 +1,379 @@
+# PROJECT: Railway Editor – Standalone 3D Railway Route Editor
+
+Act as a senior C# game engine developer, software architect and 3D graphics programmer.
+
+I want you to develop a standalone 3D railway route editor using C# and MonoGame.
+
+This editor will be used to create railway routes for a future Czech railway simulator. It should eventually support realistic railway infrastructure, terrain, stations, tracks, buildings and other scenery.
+
+The editor must be designed as a serious, expandable application, not as a small demo.
+
+## 1. TECHNOLOGY
+
+Use:
+- C#
+- Latest stable compatible .NET version
+- MonoGame
+- ImGui.NET for the editor interface
+- System.Text.Json for saving and loading projects
+- SharpGLTF for importing 3D models
+- Custom HLSL shaders where necessary
+
+Use clean, modular and maintainable code.
+
+Do not depend on Unity, Unreal Engine or other game engines.
+
+## 2. MAIN EDITOR INTERFACE
+
+Create a professional desktop editor interface.
+
+The application should contain:
+
+- Top menu bar.
+- Main 3D viewport.
+- Left toolbar.
+- Right properties inspector.
+- Bottom status bar.
+- Scene hierarchy panel.
+- Project and asset browser.
+
+The interface should resemble a professional 3D level editor.
+
+Top menu:
+- File
+- Edit
+- View
+- Create
+- Terrain
+- Railway
+- Tools
+- Settings
+- Help
+
+Include:
+- New project
+- Open project
+- Save
+- Save as
+- Undo
+- Redo
+- Play/test route
+- View settings
+
+## 3. 3D VIEWPORT
+
+Implement a fully functional 3D viewport.
+
+Required features:
+- Perspective camera.
+- Free camera movement.
+- WASD movement.
+- Mouse camera rotation.
+- Mouse wheel zoom.
+- Grid.
+- World coordinate axes.
+- Object selection.
+- Object highlighting.
+- Camera movement speed settings.
+- Basic lighting.
+- 3D model rendering.
+- Different viewport display modes.
+
+Implement object transformation tools:
+- Move
+- Rotate
+- Scale
+
+Use a transform gizmo with visible axes.
+
+The user must be able to select objects by clicking them in the viewport.
+
+## 4. RAILWAY TRACK EDITOR
+
+This is the most important feature.
+
+Create a railway track construction system.
+
+Required functionality:
+
+- Place track segments.
+- Create straight tracks.
+- Create curved tracks using spline curves.
+- Connect track segments.
+- Automatically generate track geometry.
+- Support track elevation.
+- Support track slopes.
+- Support different track types.
+- Display track length.
+- Set speed limits.
+- Edit track properties.
+- Delete and move track sections.
+- Visualize connected track sections.
+
+The railway track system must use reusable data structures.
+
+Track geometry should be generated procedurally.
+
+Do not represent the railway as just a decorative 3D model. It must have actual track data that the future train simulation can use.
+
+Create a suitable railway coordinate and distance system.
+
+## 5. RAILWAY INFRASTRUCTURE
+
+Create tools for placing and editing:
+
+- Railway switches.
+- Railway signals.
+- Level crossings.
+- Railway platforms.
+- Stations.
+- Trackside equipment.
+- Railway signs.
+- Catenary infrastructure as an optional future feature.
+
+Each object must have editable properties.
+
+Create a basic connection system between tracks and switches.
+
+## 6. TERRAIN EDITOR
+
+Implement a basic terrain editing system.
+
+Features:
+- Create terrain.
+- Change terrain dimensions.
+- Raise terrain.
+- Lower terrain.
+- Smooth terrain.
+- Flatten terrain.
+- Paint terrain textures.
+- Grass.
+- Dirt.
+- Gravel.
+- Water.
+
+Use a brush-based editing interface.
+
+Terrain must be saved and loaded with the project.
+
+## 7. OBJECT PLACEMENT
+
+Create a system for placing 3D objects in the world.
+
+Features:
+- Import GLB and glTF models.
+- Place models in the viewport.
+- Move, rotate and scale objects.
+- Duplicate objects.
+- Delete objects.
+- Organize objects into categories.
+- Show objects in scene hierarchy.
+
+Create asset categories:
+- Trains
+- Stations
+- Buildings
+- Trees
+- Vegetation
+- Railway infrastructure
+- Other scenery
+
+## 8. STATION EDITOR
+
+Create a dedicated station editing system.
+
+Features:
+- Create stations.
+- Set station names.
+- Add platforms.
+- Connect platforms to tracks.
+- Set platform lengths.
+- Define stopping positions.
+- Set station coordinates.
+- Display station names in the editor.
+
+Stations must be represented as structured data.
+
+## 9. ROUTE SYSTEM
+
+Create a railway route management system.
+
+A route should contain:
+- Route name.
+- Description.
+- Starting station.
+- Ending station.
+- Track network.
+- Stations.
+- Railway signals.
+- Speed restrictions.
+- Terrain.
+- Placed objects.
+
+Allow the user to define a railway line by connecting stations and track sections.
+
+## 10. SAVE AND LOAD SYSTEM
+
+Create a robust project serialization system.
+
+Use JSON for structured project data.
+
+Example project structure:
+
+RailwayProjects/
+    Line814/
+        project.json
+        tracks.json
+        stations.json
+        signals.json
+        objects.json
+        terrain.json
+        Assets/
+            Models/
+            Textures/
+            Sounds/
+
+Implement:
+- Save project.
+- Load project.
+- Save changes.
+- Project validation.
+- Missing asset detection.
+- Version information.
+- Error handling.
+
+The saved project must be readable by a future independent railway simulator.
+
+Separate editor-specific information from actual railway simulation data.
+
+## 11. UNDO AND REDO
+
+Implement a proper undo/redo system.
+
+It should support:
+- Creating objects.
+- Deleting objects.
+- Moving objects.
+- Rotating objects.
+- Editing properties.
+- Editing railway tracks.
+- Terrain modifications.
+
+Use a command-based architecture.
+
+## 12. SIMULATION PREVIEW
+
+Add a basic preview mode.
+
+The user should be able to:
+- Test the railway track layout.
+- See whether track segments are connected.
+- Detect disconnected track sections.
+- Visualize station positions.
+- Check basic railway route continuity.
+
+Create a basic validation system for railway infrastructure.
+
+Do not implement the complete train simulator inside the editor.
+
+## 13. PROJECT ARCHITECTURE
+
+Organize the code into separate modules:
+
+RailwayEditor/
+    Core/
+    Graphics/
+    UI/
+    Input/
+    Camera/
+    Scene/
+    Railway/
+    Railway/Tracks/
+    Railway/Switches/
+    Railway/Signals/
+    Terrain/
+    Objects/
+    Stations/
+    Projects/
+    Serialization/
+    Commands/
+    Assets/
+    Utilities/
+
+Use interfaces and separate responsibilities appropriately.
+
+Avoid creating one enormous Game1.cs file.
+
+## 14. PERFORMANCE
+
+The editor should be designed to support large railway routes.
+
+Consider:
+- Efficient mesh generation.
+- Mesh caching.
+- Frustum culling.
+- Spatial organization.
+- Asset caching.
+- Efficient terrain rendering.
+- Avoiding unnecessary allocations.
+
+Do not overengineer features that are not needed yet.
+
+## 15. DEVELOPMENT REQUIREMENTS
+
+IMPORTANT:
+
+Do not just explain how the application could be implemented.
+
+Actually create the application and its source code.
+
+Work directly with the project files.
+
+First:
+1. Inspect the development environment.
+2. Create the solution and projects.
+3. Set up dependencies.
+4. Implement the application foundation.
+5. Make sure the project compiles.
+6. Implement features incrementally.
+
+After each major development stage:
+- Build the project.
+- Fix compilation errors.
+- Check that existing functionality still works.
+- Keep the architecture clean.
+
+Do not create fake buttons or non-functional UI elements.
+
+If a feature is not implemented yet, clearly indicate that it is planned rather than pretending it works.
+
+## 16. FIRST DEVELOPMENT MILESTONE
+
+Prioritize a working foundation with:
+
+1. Launchable MonoGame application.
+2. ImGui.NET interface.
+3. Working 3D viewport.
+4. Free camera controls.
+5. Grid and coordinate axes.
+6. Object selection.
+7. Move, rotate and scale tools.
+8. Basic railway track placement.
+9. Straight and curved track generation.
+10. Project save and load.
+
+These features must work together.
+
+Do not start by implementing every advanced feature simultaneously.
+
+## 17. FINAL GOAL
+
+The final product should be a standalone 3D railway editor that allows me to build complete railway routes for a future train simulator.
+
+I want to eventually create realistic Czech railway routes, including stations, villages, countryside, railway infrastructure and detailed track layouts.
+
+The editor must be expandable and its saved projects must be compatible with a separate MonoGame railway simulator.
+
+Start by creating the actual project and implementing the first working milestone.
+
+Do not stop after providing an architecture document. Write the code, build it and continue fixing problems until the first milestone works.

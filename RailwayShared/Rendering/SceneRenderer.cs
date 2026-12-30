@@ -1,0 +1,253 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Content;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace RailwayShared.Rendering;
+
+// Pořadí: stíny -> odraz -> scéna (HDR) -> AO a volumetrie -> color grade.
+public class SceneRenderer
+{
+    private const int ShadowSize = 2048;
+    private const float ShadowArea = 130f;
+    private const float WaterHeight = -0.1f;
+
+    private readonly GraphicsDevice _device;
+    private readonly Effect _scene, _post;
+    private readonly Dictionary<Surface, Material> _materials = new();
+    private readonly List<(Surface Surface, VertexBuffer Buffer)> _meshes = new();
+    private readonly Texture2D _noise;
+    private readonly ParticleSystem _particles = new();
+    private readonly RenderTarget2D _shadow;
+    private RenderTarget2D? _color, _reflection, _effects;
+    private float _time;
+
+    private static readonly BlendState ParticleBlend = new()
+    {
+        ColorSourceBlend = Blend.SourceAlpha,
+        ColorDestinationBlend = Blend.InverseSourceAlpha,
+        AlphaSourceBlend = Blend.Zero,
+        AlphaDestinationBlend = Blend.One,
+        ColorWriteChannels = ColorWriteChannels.Red | ColorWriteChannels.Green | ColorWriteChannels.Blue
+    };
+
+    private static readonly VertexPositionTexture[] Quad =
+    {
+        new(new Vector3(-1, 1, 0), new Vector2(0, 0)),
+        new(new Vector3(1, 1, 0), new Vector2(1, 0)),
+        new(new Vector3(-1, -1, 0), new Vector2(0, 1)),
+        new(new Vector3(1, -1, 0), new Vector2(1, 1))
+    };
+
+    public SceneRenderer(GraphicsDevice device, ContentManager content)
+    {
+        _device = device;
+        _scene = content.Load<Effect>("Shaders/Scene");
+        _post = content.Load<Effect>("Shaders/Post");
+        _noise = ProceduralTextures.CreateNoise(device);
+        foreach (var surface in Enum.GetValues<Surface>())
+            _materials[surface] = ProceduralTextures.Create(device, surface);
+        _shadow = new RenderTarget2D(device, ShadowSize, ShadowSize, false, SurfaceFormat.Single, DepthFormat.Depth24);
+    }
+
+    public void SetScene(MeshBuilder mesh)
+    {
+        foreach (var (_, buffer) in _meshes) buffer.Dispose();
+        _meshes.Clear();
+        foreach (var (surface, vertices) in mesh.Parts)
+        {
+            if (vertices.Count == 0) continue;
+            var buffer = new VertexBuffer(_device, SceneVertex.Declaration, vertices.Count, BufferUsage.WriteOnly);
+            buffer.SetData(vertices.ToArray());
+            _meshes.Add((surface, buffer));
+        }
+    }
+
+    public void Draw(GameTime time, OrbitCamera camera, Rectangle area, GraphicsSettings settings)
+    {
+        float dt = (float)time.ElapsedGameTime.TotalSeconds;
+        _time = (float)(time.TotalGameTime.TotalSeconds % 3600);
+        Resize(area.Width, area.Height);
+
+        var view = camera.View;
+        var projection = camera.Projection((float)area.Width / area.Height);
+        var viewProj = view * projection;
+
+        float azimuth = MathHelper.ToRadians(settings.SunAzimuth);
+        float elevation = MathHelper.ToRadians(settings.SunElevation);
+        var sun = new Vector3(MathF.Cos(elevation) * MathF.Sin(azimuth), MathF.Sin(elevation),
+                              MathF.Cos(elevation) * MathF.Cos(azimuth));
+        // čím níž je slunce, tím teplejší světlo
+        var sunColor = Vector3.Lerp(new Vector3(3.2f, 1.6f, 0.7f), new Vector3(3.0f, 2.85f, 2.6f),
+                                    MathHelper.Clamp((settings.SunElevation - 5) / 45f, 0, 1));
+        var lightViewProj = LightMatrix(camera.Target, sun);
+
+        foreach (var effect in new[] { _scene, _post })
+        {
+            Set(effect, "SunDir", sun);
+            Set(effect, "SunColor", sunColor);
+            Set(effect, "Time", _time);
+            Set(effect, "LightViewProj", lightViewProj);
+            Set(effect, "ShadowTexel", 1f / ShadowSize);
+            Set(effect, "ShadowsOn", settings.Shadows ? 1f : 0f);
+            Set(effect, "NoiseMap", _noise);
+        }
+
+        DrawShadows();
+
+        var mirror = Matrix.CreateReflection(new Plane(Vector3.Up, -WaterHeight));
+        if (settings.Reflections && settings.Puddles > 0)
+        {
+            var eye = camera.Position;
+            eye.Y = 2 * WaterHeight - eye.Y;
+            DrawWorld(_reflection!, mirror * view * projection, eye, settings, true);
+        }
+
+        DrawWorld(_color!, viewProj, camera.Position, settings, false);
+
+        if (settings.Particles)
+        {
+            _particles.Update(dt, camera.Target);
+            _scene.CurrentTechnique = _scene.Techniques["Particle"];
+            Set(_scene, "ViewProj", viewProj);
+            _device.BlendState = ParticleBlend;
+            _device.DepthStencilState = DepthStencilState.DepthRead;
+            _particles.Draw(_device, _scene, view);
+        }
+
+        // postprocess
+        Set(_post, "InvView", Matrix.Invert(view));
+        Set(_post, "CameraPos", camera.Position);
+        Set(_post, "ProjScale", new Vector2(projection.M11, projection.M22));
+        Set(_post, "Texel", new Vector2(1f / area.Width, 1f / area.Height));
+        Set(_post, "AoStrength", settings.AmbientOcclusion ? 0.85f : 0f);
+        Set(_post, "VolumetricStrength", settings.Volumetric ? settings.VolumetricStrength : 0f);
+        Set(_post, "Exposure", settings.Exposure);
+        Set(_post, "Saturation", settings.Saturation);
+        Set(_post, "Contrast", settings.Contrast);
+        Set(_post, "GradeOn", settings.ColorGrade ? 1f : 0f);
+        Set(_post, "ShadowMap", _shadow);
+        Set(_post, "SceneMap", _color!);
+
+        _device.SetRenderTarget(_effects);
+        FullScreen(_post, "Effects");
+
+        _device.SetRenderTarget(null);
+        _device.Clear(new Color(16, 18, 24));
+        _device.Viewport = new Viewport(area);
+        Set(_post, "EffectsMap", _effects!);
+        FullScreen(_post, "Composite");
+    }
+
+    private void DrawShadows()
+    {
+        // mapu nesmí zároveň číst žádný sampler
+        for (int i = 0; i < 8; i++) _device.Textures[i] = null;
+        _device.SetRenderTarget(_shadow);
+        _device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Vector4.One, 1f, 0);
+        _device.BlendState = BlendState.Opaque;
+        _device.DepthStencilState = DepthStencilState.Default;
+        _device.RasterizerState = RasterizerState.CullNone;
+        _scene.CurrentTechnique = _scene.Techniques["Shadows"];
+
+        foreach (var (surface, buffer) in _meshes)
+        {
+            if (surface is Surface.Ground or Surface.Glow) continue;
+            DrawBuffer(buffer);
+        }
+    }
+
+    private void DrawWorld(RenderTarget2D target, Matrix viewProj, Vector3 eye, GraphicsSettings settings, bool mirrored)
+    {
+        for (int i = 0; i < 8; i++) _device.Textures[i] = null;
+        _device.SetRenderTarget(target);
+        _device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, new Vector4(0, 0, 0, 5000), 1f, 0);
+        _device.BlendState = BlendState.Opaque;
+        _device.RasterizerState = RasterizerState.CullNone;
+
+        Set(_scene, "ViewProj", viewProj);
+        Set(_scene, "InvViewProj", Matrix.Invert(viewProj));
+        Set(_scene, "CameraPos", eye);
+
+        _device.DepthStencilState = DepthStencilState.None;
+        FullScreen(_scene, "Skybox");
+        _device.DepthStencilState = DepthStencilState.Default;
+
+        _scene.CurrentTechnique = _scene.Techniques["Lit"];
+        Set(_scene, "ShadowMap", _shadow);
+        Set(_scene, "ClipOn", mirrored ? 1f : 0f);
+        Set(_scene, "ClipHeight", WaterHeight + 0.005f);
+        Set(_scene, "ReflectionOn", !mirrored && settings.Reflections ? 1f : 0f);
+        // při kreslení odrazu se jeho textura nesmí číst
+        Set(_scene, "ReflectionMap", mirrored ? _noise : _reflection!);
+
+        foreach (var (surface, buffer) in _meshes)
+        {
+            if (mirrored && surface == Surface.Ground) continue;
+            var material = _materials[surface];
+            Set(_scene, "AlbedoMap", material.Albedo);
+            Set(_scene, "NormalMap", material.Normal);
+            Set(_scene, "OrmMap", material.Orm);
+            Set(_scene, "Translucency", surface == Surface.Leaves ? 1f : 0f);
+            Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
+            Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
+            DrawBuffer(buffer);
+        }
+    }
+
+    private void DrawBuffer(VertexBuffer buffer)
+    {
+        _device.SetVertexBuffer(buffer);
+        foreach (var pass in _scene.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _device.DrawPrimitives(PrimitiveType.TriangleList, 0, buffer.VertexCount / 3);
+        }
+        _device.SetVertexBuffer(null);
+    }
+
+    private void FullScreen(Effect effect, string technique)
+    {
+        effect.CurrentTechnique = effect.Techniques[technique];
+        _device.BlendState = BlendState.Opaque;
+        if (effect == _post) _device.DepthStencilState = DepthStencilState.None;
+        _device.RasterizerState = RasterizerState.CullNone;
+        foreach (var pass in effect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _device.DrawUserPrimitives(PrimitiveType.TriangleStrip, Quad, 0, 2);
+        }
+    }
+
+    private static Matrix LightMatrix(Vector3 focus, Vector3 sun)
+    {
+        // posun po celých texelech, aby se okraje stínů nechvěly
+        var rotation = Matrix.CreateLookAt(sun, Vector3.Zero, Vector3.Up);
+        var local = Vector3.Transform(focus, rotation);
+        float texel = ShadowArea / ShadowSize;
+        local.X = MathF.Floor(local.X / texel) * texel;
+        local.Y = MathF.Floor(local.Y / texel) * texel;
+        var center = Vector3.Transform(local, Matrix.Invert(rotation));
+        return Matrix.CreateLookAt(center + sun * 150, center, Vector3.Up) *
+               Matrix.CreateOrthographic(ShadowArea, ShadowArea, 1, 320);
+    }
+
+    private void Resize(int width, int height)
+    {
+        if (_color != null && _color.Width == width && _color.Height == height) return;
+        _color?.Dispose();
+        _reflection?.Dispose();
+        _effects?.Dispose();
+        _color = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HdrBlendable,
+                                    DepthFormat.Depth24, 4, RenderTargetUsage.DiscardContents);
+        _reflection = new RenderTarget2D(_device, Math.Max(1, width / 2), Math.Max(1, height / 2), false,
+                                         SurfaceFormat.HdrBlendable, DepthFormat.Depth24);
+        _effects = new RenderTarget2D(_device, Math.Max(1, width / 2), Math.Max(1, height / 2), false,
+                                      SurfaceFormat.HdrBlendable, DepthFormat.None);
+    }
+
+    private static void Set(Effect effect, string name, float value) => effect.Parameters[name]?.SetValue(value);
+    private static void Set(Effect effect, string name, Vector2 value) => effect.Parameters[name]?.SetValue(value);
+    private static void Set(Effect effect, string name, Vector3 value) => effect.Parameters[name]?.SetValue(value);
+    private static void Set(Effect effect, string name, Matrix value) => effect.Parameters[name]?.SetValue(value);
+    private static void Set(Effect effect, string name, Texture2D value) => effect.Parameters[name]?.SetValue(value);
+}

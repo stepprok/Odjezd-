@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Editor",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/OdjezdEditor/bin/Debug/net9.0/OdjezdEditor.dll",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Simulator",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/RailwaySimulator/bin/Debug/net9.0/RailwaySimulator.dll",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
