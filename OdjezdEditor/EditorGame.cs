@@ -51,6 +51,7 @@ public partial class EditorGame : RailwayGame
         // trať a stromy se přepočítají jen po změně mapy, ne při každém pohybu náhledu
         _mapMesh ??= base.BuildScene();
         var scene = new MeshBuilder().Append(_mapMesh).Append(BuildPreview());
+        AddSelection(scene);
         if (_selected < 0 || _selected >= Map.Points.Count) return scene;
 
         var p = Map.Points[_selected];
@@ -129,6 +130,7 @@ public partial class EditorGame : RailwayGame
 
     private void DeleteSelected()
     {
+        if (HasSegment) { DeleteSegment(); return; }
         if (_selected < 0 || _selected >= Map.Points.Count) return;
         _history.Push(Snapshot());
         Map.Points.RemoveAt(_selected);

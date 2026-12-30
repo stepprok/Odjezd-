@@ -16,7 +16,7 @@ public class TrackPath
     public float? Radius { get; private set; } // kladný = doprava, null = rovinka
     public float MaxGrade => MathF.Abs(_rise) / (1 - Ease) / Length;
 
-    public static TrackPath? Create(Vector3 start, Vector3? direction, Vector3 target)
+    public static TrackPath? Create(Vector3 start, Vector3? direction, Vector3 target, float minRadius = MinRadius)
     {
         var flat = new Vector3(target.X - start.X, 0, target.Z - start.Z);
         if (flat.Length() < 2f) return null;
@@ -35,7 +35,7 @@ public class TrackPath
         else
         {
             float r = (a * a + b * b) / (2 * b);
-            if (MathF.Abs(r) < MinRadius) r = MinRadius * MathF.Sign(r);
+            if (MathF.Abs(r) < minRadius) r = minRadius * MathF.Sign(r);
             length = MathF.Min(r * 2 * MathF.Atan2(b, a), MathF.Abs(r) * MathF.PI);
             radius = r;
         }
@@ -52,7 +52,7 @@ public class TrackPath
     }
 
     public static TrackPath? FromSegment(TrackSegment s) =>
-        Create(ToVector(s.Start), new Vector3(s.DirX, 0, s.DirZ), ToVector(s.End));
+        Create(ToVector(s.Start), new Vector3(s.DirX, 0, s.DirZ), ToVector(s.End), 1f);
 
     public static Vector3 ToVector(TrackPoint p) => new(p.X, p.Y, p.Z);
 

@@ -88,6 +88,10 @@ public class MeshBuilder
             }
     }
 
+    // Vrchol terénu s vlastní normálou.
+    public void AddTerrain(Vector3 p, Vector3 normal, Color color) =>
+        Add(Surface.Ground, p, normal, Vector3.Right, Vector3.Backward, color);
+
     private void AddQuad(Surface surface, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
                          Vector3 normal, Vector3 tangent, Vector3 bitangent, Color color)
     {

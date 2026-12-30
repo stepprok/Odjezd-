@@ -7,11 +7,11 @@ namespace RailwaySimulator;
 // Chůze z pohledu první osoby: WSAD, myš, Shift = sprint.
 public class FirstPersonCamera : OrbitCamera
 {
-    private const float EyeHeight = 1.7f, Ground = -0.1f;
+    private const float EyeHeight = 1.7f;
     private const float WalkSpeed = 4f, SprintSpeed = 8f;
     private const float Sensitivity = 0.0025f;
 
-    private Vector3 _position = new(0, Ground + EyeHeight, 10);
+    private Vector3 _position = new(0, EyeHeight, 10);
     private float _yaw, _pitch;
 
     // Bod v okně, kam hra po každém snímku vrací kurzor.
@@ -32,7 +32,7 @@ public class FirstPersonCamera : OrbitCamera
 
     public void Place(Vector3 feet, Vector3 direction)
     {
-        _position = new Vector3(feet.X, Ground + EyeHeight, feet.Z);
+        _position = new Vector3(feet.X, TestScene.Terrain.HeightAt(feet.X, feet.Z) + EyeHeight, feet.Z);
         _yaw = MathF.Atan2(direction.X, -direction.Z);
         _pitch = 0;
     }
@@ -71,6 +71,7 @@ public class FirstPersonCamera : OrbitCamera
         if (next.X > -10.9f && next.X < -5.1f && next.Z > -5.4f && next.Z < 5.4f) return;
         next.X = MathHelper.Clamp(next.X, -99, 99);
         next.Z = MathHelper.Clamp(next.Z, -99, 99);
+        next.Y = TestScene.Terrain.HeightAt(next.X, next.Z) + EyeHeight;
         _position = next;
     }
 }

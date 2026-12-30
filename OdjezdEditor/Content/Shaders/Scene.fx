@@ -93,7 +93,7 @@ float4 LitPS(VsOut i) : COLOR0
     float macro = Noise(i.World.xz * 0.011);
     albedo *= 0.75 + macro * 0.5;
 
-    float puddle = smoothstep(0.60, 0.68, Noise(i.World.xz * 0.019 + 0.37)) * Puddles;
+    float puddle = smoothstep(0.60, 0.68, Noise(i.World.xz * 0.019 + 0.37)) * Puddles * step(i.World.y, -0.05);   // na svazích kaluže nejsou
     float rough = lerp(orm.g, 0.04, puddle);
     float metal = orm.b * (1 - puddle);
     albedo *= 1 - puddle * 0.6;

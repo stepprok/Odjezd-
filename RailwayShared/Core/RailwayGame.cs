@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using RailwayShared.Config;
 using RailwayShared.Data;
+using RailwayShared.Geometry;
 using RailwayShared.Rendering;
 
 namespace RailwayShared.Core;
@@ -54,6 +55,7 @@ public abstract class RailwayGame : Game
         try
         {
             Map = JsonStore.LoadOrDefault<TrackMap>(MapPath);
+            TrackOps.SplitMultiTracks(Map);
             RebuildScene();
             Window.Title = $"{_title} - {Map.Name}";
             return true;

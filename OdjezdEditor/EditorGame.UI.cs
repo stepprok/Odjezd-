@@ -43,6 +43,7 @@ public partial class EditorGame
         if (_showInspector) DrawInspector();
         if (_showAssets) DrawAssets();
         DrawStatusBar();
+        DrawTrackLabels();
         DrawBuildPanel();
         DrawGraphicsPanel();
         DrawViewportBadge();
@@ -98,7 +99,7 @@ public partial class EditorGame
         {
             if (ImGui.MenuItem("Undo", "Ctrl+Z", false, _history.CanUndo)) Undo();
             if (ImGui.MenuItem("Redo", "Ctrl+Y", false, _history.CanRedo)) Redo();
-            if (ImGui.MenuItem("Delete", "Del", false, _selected >= 0)) DeleteSelected();
+            if (ImGui.MenuItem("Delete", "Del", false, _selected >= 0 || HasSegment)) DeleteSelected();
             ImGui.EndMenu();
         }
         if (ImGui.BeginMenu("View"))
@@ -123,8 +124,10 @@ public partial class EditorGame
             ImGui.MenuItem("Terrain sculpting", "later", false, false);
             ImGui.EndMenu();
         }
-        if (ImGui.BeginMenu("Railway"))
+        if (ImGui.BeginMenu("Koleje"))
         {
+            if (ImGui.MenuItem("Stavba a doprava", "", _tool == Tool.Build)) _tool = Tool.Build;
+            ImGui.Separator();
             if (ImGui.MenuItem("Add point to end")) AppendPoint();
             if (ImGui.MenuItem("Delete selected point", "", false, _selected >= 0)) DeleteSelected();
             ImGui.EndMenu();
@@ -240,9 +243,9 @@ public partial class EditorGame
                    ImGuiWindowFlags.NoTitleBar);
         if (ToolButton("Select", Icon.Select, _tool == Tool.Select, true, "Vybrat bod")) _tool = Tool.Select;
         if (ToolButton("Place", Icon.Place, _tool == Tool.AddPoint, true, "Přidat bod trati")) _tool = Tool.AddPoint;
-        if (ToolButton("Track", Icon.Track, _tool == Tool.Build, true, "Stavět kolej")) _tool = Tool.Build;
+        if (ToolButton("Koleje", Icon.Track, _tool == Tool.Build, true, "Stavba a doprava")) _tool = Tool.Build;
         ImGui.Separator();
-        if (ToolButton("Delete", Icon.Delete, false, _selected >= 0, "Smazat (Del)")) DeleteSelected();
+        if (ToolButton("Delete", Icon.Delete, false, _selected >= 0 || HasSegment, "Smazat (Del)")) DeleteSelected();
         if (ToolButton("Undo", Icon.Undo, false, _history.CanUndo, "Zpět (Ctrl+Z)")) Undo();
         if (ToolButton("Redo", Icon.Redo, false, _history.CanRedo, "Znovu (Ctrl+Y)")) Redo();
         ImGui.Separator();
