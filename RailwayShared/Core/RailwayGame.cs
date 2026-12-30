@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using RailwayShared.Config;
@@ -13,6 +13,7 @@ public abstract class RailwayGame : Game
     private readonly string _title;
     private KeyboardState _previousKeys;
     private SceneRenderer _renderer = null!;
+    protected SceneRenderer Renderer => _renderer;
 
     protected GraphicsDeviceManager Graphics { get; }
     protected GraphicsSettings Visuals { get; } = new();

@@ -12,7 +12,7 @@ namespace OdjezdEditor;
 
 public partial class EditorGame : RailwayGame
 {
-    private enum Tool { Select, AddPoint, Build }
+    private enum Tool { Select, Build, Tiles, Stations, Signals, Nature, Structures, Scenarios }
 
     private readonly History _history = new();
     private ImGuiRenderer _ui = null!;
@@ -52,6 +52,9 @@ public partial class EditorGame : RailwayGame
         _mapMesh ??= base.BuildScene();
         var scene = new MeshBuilder().Append(_mapMesh).Append(BuildPreview());
         AddSelection(scene);
+        AddMarkers(scene);
+        AddStationMarkers(scene);
+        AddNatureMarkers(scene);
         if (_selected < 0 || _selected >= Map.Points.Count) return scene;
 
         var p = Map.Points[_selected];
@@ -62,6 +65,7 @@ public partial class EditorGame : RailwayGame
 
     protected override void HandleInput()
     {
+        if (_route != null) { UpdateDrive(ImGui.GetIO().DeltaTime); return; }
         var mouse = Mouse.GetState();
         bool clicked = mouse.LeftButton == ButtonState.Pressed && _previousMouse.LeftButton == ButtonState.Released;
         _previousMouse = mouse;
@@ -69,11 +73,13 @@ public partial class EditorGame : RailwayGame
         var io = ImGui.GetIO();
         if (ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId)) return;
 
-        if (clicked && _tool != Tool.Build && !io.WantCaptureMouse && SceneArea.Contains(mouse.Position))
-        {
-            if (_tool == Tool.AddPoint) AddPointAt(mouse.Position);
-            else SelectAt(mouse.Position);
-        }
+        if (clicked && _tool == Tool.Select && !io.WantCaptureMouse && SceneArea.Contains(mouse.Position))
+            SelectAt(mouse.Position);
+        HandleTiles(mouse.Position, clicked);
+        HandleStations(mouse, clicked);
+        HandleSignals(mouse, clicked);
+        HandleNature(mouse, clicked);
+        HandleStructures(mouse, clicked);
 
         if (io.WantTextInput) return;
         HandleBuild(mouse, clicked);
@@ -114,20 +120,6 @@ public partial class EditorGame : RailwayGame
 
     private void Redo() { if (_history.CanRedo) Restore(_history.Redo(Snapshot())); }
 
-    private void AddPoint(TrackPoint point)
-    {
-        _history.Push(Snapshot());
-        Map.Points.Add(point);
-        _selected = Map.Points.Count - 1;
-        Changed();
-    }
-
-    private void AppendPoint()
-    {
-        var last = Map.Points.Count > 0 ? Map.Points[^1] : new TrackPoint(0, 0, 0);
-        AddPoint(last with { Z = last.Z - 10 });
-    }
-
     private void DeleteSelected()
     {
         if (HasSegment) { DeleteSegment(); return; }
@@ -138,28 +130,14 @@ public partial class EditorGame : RailwayGame
         Changed();
     }
 
-    private void AddPointAt(Point screen)
-    {
-        var view = new Viewport(SceneArea);
-        var projection = Camera.Projection(view.AspectRatio);
-        var near = view.Unproject(new Vector3(screen.X, screen.Y, 0), projection, Camera.View, Matrix.Identity);
-        var far = view.Unproject(new Vector3(screen.X, screen.Y, 1), projection, Camera.View, Matrix.Identity);
-        var direction = far - near;
-        if (MathF.Abs(direction.Y) < 0.0001f) return;
-
-        float t = -near.Y / direction.Y;
-        if (t < 0) return;
-
-        var hit = near + direction * t;
-        AddPoint(new TrackPoint(hit.X, 0, hit.Z));
-    }
-
     private void SelectAt(Point screen)
     {
         var view = new Viewport(SceneArea);
         var projection = Camera.Projection(view.AspectRatio);
         float best = 20f;
         _selected = -1;
+        _segment = PickTrack(screen) is var (index, _) ? index : -1;
+        if (_segment >= 0) { RebuildScene(); return; }
 
         for (int i = 0; i < Map.Points.Count; i++)
         {

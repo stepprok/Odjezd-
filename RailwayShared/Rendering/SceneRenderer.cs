@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -37,6 +37,9 @@ public class SceneRenderer
         new(new Vector3(-1, -1, 0), new Vector2(0, 1)),
         new(new Vector3(1, -1, 0), new Vector2(1, 1))
     };
+
+    // jedoucí vlak: kreslí se každý snímek, mimo statickou scénu
+    public (Texture2D Texture, SceneVertex[] Vertices)[]? Vehicle;
 
     public SceneRenderer(GraphicsDevice device, ContentManager content)
     {
@@ -154,6 +157,7 @@ public class SceneRenderer
             if (surface is Surface.Ground or Surface.Glow) continue;
             DrawBuffer(buffer);
         }
+        DrawVehicle(true);
     }
 
     private void DrawWorld(RenderTarget2D target, Matrix viewProj, Vector3 eye, GraphicsSettings settings, bool mirrored)
@@ -191,6 +195,38 @@ public class SceneRenderer
             Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
             Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
             DrawBuffer(buffer);
+        }
+        DrawVehicle(false);
+    }
+
+    private Texture2D? _flatNormal, _flatOrm;
+
+    private Texture2D Solid(Color color)
+    {
+        var texture = new Texture2D(_device, 1, 1);
+        texture.SetData(new[] { color });
+        return texture;
+    }
+
+    private void DrawVehicle(bool shadows)
+    {
+        if (Vehicle == null) return;
+        foreach (var (texture, vertices) in Vehicle)
+        {
+            if (!shadows)
+            {
+                Set(_scene, "AlbedoMap", texture);
+                Set(_scene, "NormalMap", _flatNormal ??= Solid(new Color(128, 128, 255)));
+                Set(_scene, "OrmMap", _flatOrm ??= Solid(new Color(255, 90, 0)));
+                Set(_scene, "Translucency", 0f);
+                Set(_scene, "Emissive", 0f);
+                Set(_scene, "Puddles", 0f);
+            }
+            foreach (var pass in _scene.CurrentTechnique.Passes)
+            {
+                pass.Apply();
+                _device.DrawUserPrimitives(PrimitiveType.TriangleList, vertices, 0, vertices.Length / 3);
+            }
         }
     }
 

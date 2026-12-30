@@ -1,0 +1,6 @@
+Vlozit do popisu hry / modelu nebo do titulku ve hre:
+
+"German Train BR646 of the UBB" by Kartoffelphantom (https://blendswap.com/blend/17239),
+licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+Modified: new livery texture, renamed and rescaled for Roblox.
+Unofficial model, not affiliated with or endorsed by Arriva, Stadler or the original author.

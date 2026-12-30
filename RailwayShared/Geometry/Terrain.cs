@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using RailwayShared.Data;
 
 namespace RailwayShared.Geometry;
@@ -12,6 +12,10 @@ public class Terrain
 
     private readonly float[,] _height = new float[Cells + 1, Cells + 1];
 
+    private float _ox, _oz;
+    public static MapTile TileAt(float x, float z) =>
+        new((int)MathF.Floor((x + Size / 2) / Size), (int)MathF.Floor((z + Size / 2) / Size));
+
     public Terrain()
     {
         for (int x = 0; x <= Cells; x++)
@@ -19,7 +23,7 @@ public class Terrain
                 _height[x, z] = Ground;
     }
 
-    public static Terrain Build(TrackMap map)
+    public static Terrain Build(TrackMap map, MapTile tile)
     {
         var samples = new List<Vector3>();
         for (int n = 0; n < map.Points.Count - 1; n++)
@@ -35,7 +39,7 @@ public class Terrain
                 for (int i = 0; i <= count; i++) samples.Add(path.At(path.Length * i / count).Position);
             }
 
-        var terrain = new Terrain();
+        var terrain = new Terrain { _ox = tile.X * Size, _oz = tile.Z * Size };
         float slope = MathHelper.Clamp(map.TerrainSlope, 0.2f, 1f);
 
         // násypy
@@ -57,6 +61,7 @@ public class Terrain
 
     private void ForNear(Vector3 p, float radius, Action<int, int, float> action)
     {
+        p.X -= _ox; p.Z -= _oz;
         int x0 = Math.Max(0, (int)((p.X - radius + Size / 2) / Cell));
         int x1 = Math.Min(Cells, (int)((p.X + radius + Size / 2) / Cell) + 1);
         int z0 = Math.Max(0, (int)((p.Z - radius + Size / 2) / Cell));
@@ -70,7 +75,7 @@ public class Terrain
             }
     }
 
-    public Vector3 Vertex(int x, int z) => new(x * Cell - Size / 2, _height[x, z], z * Cell - Size / 2);
+    public Vector3 Vertex(int x, int z) => new(_ox + x * Cell - Size / 2, _height[x, z], _oz + z * Cell - Size / 2);
 
     public Vector3 Normal(int x, int z)
     {
@@ -81,6 +86,7 @@ public class Terrain
 
     public float HeightAt(float worldX, float worldZ)
     {
+        worldX -= _ox; worldZ -= _oz;
         float fx = MathHelper.Clamp((worldX + Size / 2) / Cell, 0, Cells - 0.001f);
         float fz = MathHelper.Clamp((worldZ + Size / 2) / Cell, 0, Cells - 0.001f);
         int x = (int)fx, z = (int)fz;

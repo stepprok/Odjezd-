@@ -11,15 +11,18 @@ public static class TestScene
     public static readonly Vector3 ChimneyTop = new(-7f, 5.9f, 2.5f);
 
     // poslední postavený terén (simulátor po něm chodí)
-    public static Terrain Terrain { get; private set; } = new();
+    private static Dictionary<MapTile, Terrain> _terrains = new();
+    public static bool OnMap(float x, float z) => _terrains.ContainsKey(Terrain.TileAt(x, z));
+    public static float HeightAt(float x, float z) =>
+        _terrains.TryGetValue(Terrain.TileAt(x, z), out var t) ? t.HeightAt(x, z) : Terrain.Ground;
 
     public static MeshBuilder Create(TrackMap map)
     {
         var mesh = new MeshBuilder();
 
         // terén a zkušební budova
-        Terrain = Terrain.Build(map);
-        AddTerrain(mesh, Terrain);
+        _terrains = map.AllTiles().ToDictionary(t => t, t => Terrain.Build(map, t));
+        foreach (var t in _terrains.Values) AddTerrain(mesh, t);
         AddUpright(mesh, new Vector3(-8, 1.9f, 0), 5, 4, 10, Color.BurlyWood, Surface.Plaster);
         AddUpright(mesh, new Vector3(-8, 4.2f, 0), 6, 0.6f, 11, new Color(176, 62, 48), Surface.Roof);
         AddUpright(mesh, new Vector3(ChimneyTop.X, 5.0f, ChimneyTop.Z), 0.7f, 1.6f, 0.7f, new Color(150, 80, 62), Surface.Plaster);
@@ -36,7 +39,11 @@ public static class TestScene
         foreach (var sw in map.Switches)
             AddSwitchStand(mesh, sw);
 
-        AddTrees(mesh, map);
+        StationMesh.Add(mesh, map);
+        SignalMesh.Add(mesh, map);
+        if (map.RandomTrees) AddTrees(mesh, map);
+        NatureMesh.Add(mesh, map);
+        StructureMesh.Add(mesh, map);
         return mesh;
     }
 
@@ -62,20 +69,23 @@ public static class TestScene
                     occupied.Add(new Vector2(p.X, p.Z));
                 }
 
-        var random = new Random(814);
-        float Next(float min, float max) => min + (float)random.NextDouble() * (max - min);
-        for (int i = 0; i < 160; i++)
+        foreach (var tile in map.AllTiles())
         {
-            var at = new Vector2(Next(-95, 95), Next(-95, 95));
-            float scale = Next(0.7f, 1.35f);
-            var leaf = new Color((int)Next(78, 125), (int)Next(125, 160), (int)Next(40, 62));
-            if (occupied.Any(o => Vector2.DistanceSquared(o, at) < 81)) continue;
+            var random = new Random(814 + tile.X * 73 + tile.Z * 179);
+            float Next(float min, float max) => min + (float)random.NextDouble() * (max - min);
+            for (int i = 0; i < 160; i++)
+            {
+                var at = new Vector2(Next(-95, 95), Next(-95, 95)) + new Vector2(tile.X, tile.Z) * Terrain.Size;
+                float scale = Next(0.7f, 1.35f);
+                var leaf = new Color((int)Next(78, 125), (int)Next(125, 160), (int)Next(40, 62));
+                if (occupied.Any(o => Vector2.DistanceSquared(o, at) < 81)) continue;
 
-            var root = new Vector3(at.X, Terrain.HeightAt(at.X, at.Y), at.Y);
-            AddUpright(mesh, root + Vector3.Up * 1.4f * scale, 0.35f * scale, 2.8f * scale, 0.35f * scale,
-                       new Color(128, 96, 70), Surface.Bark);
-            mesh.AddBlob(root + new Vector3(0, 3.5f, 0) * scale, new Vector3(1.7f, 1.5f, 1.7f) * scale, leaf, Surface.Leaves, i);
-            mesh.AddBlob(root + new Vector3(0.5f, 4.6f, 0.3f) * scale, new Vector3(1.1f, 1.1f, 1.1f) * scale, leaf, Surface.Leaves, i + 57);
+                var root = new Vector3(at.X, HeightAt(at.X, at.Y), at.Y);
+                AddUpright(mesh, root + Vector3.Up * 1.4f * scale, 0.35f * scale, 2.8f * scale, 0.35f * scale,
+                           new Color(128, 96, 70), Surface.Bark);
+                mesh.AddBlob(root + new Vector3(0, 3.5f, 0) * scale, new Vector3(1.7f, 1.5f, 1.7f) * scale, leaf, Surface.Leaves, i);
+                mesh.AddBlob(root + new Vector3(0.5f, 4.6f, 0.3f) * scale, new Vector3(1.1f, 1.1f, 1.1f) * scale, leaf, Surface.Leaves, i + 57);
+            }
         }
     }
 
@@ -116,8 +126,16 @@ public static class TestScene
                         tint ?? ballast, tint == null ? Surface.Gravel : Surface.Glow);
             if (tint == null)
                 for (int k = 0; k < 2; k++)
+                {
+                    var (color, surface) = segment.Style switch
+                    {
+                        TrackStyle.Brown => (new Color(176, 128, 72), Surface.Wood),
+                        TrackStyle.Concrete => (new Color(220, 218, 212), Surface.Plaster),
+                        _ => (new Color(70, 52, 40), Surface.Wood)
+                    };
                     mesh.AddBox(position + forward * ((k - 0.5f) * step / 2) + up * 0.07f,
-                                right, up, forward, 2.5f, 0.1f, 0.25f, new Color(130, 92, 64), Surface.Wood);
+                                right, up, forward, 2.5f, 0.1f, 0.25f, color, surface);
+                }
 
             foreach (float side in new[] { -1f, 1f })
             {
@@ -138,6 +156,33 @@ public static class TestScene
         }
 
         if (tint == null && segment.BufferStop) AddBufferStop(mesh, path);
+        if (tint == null && segment.Wires) AddWires(mesh, path);
+    }
+
+    private static void AddWires(MeshBuilder mesh, TrackPath path)
+    {
+        var color = new Color(60, 60, 65);
+        void Beam(Vector3 a, Vector3 b, float w)
+        {
+            var f = Vector3.Normalize(b - a);
+            var r = Vector3.Normalize(Vector3.Cross(f, Vector3.Up));
+            mesh.AddBox((a + b) / 2, r, Vector3.Cross(r, f), f, w, w, Vector3.Distance(a, b), color, Surface.Metal);
+        }
+        int count = Math.Max(1, (int)MathF.Ceiling(path.Length / 2));
+        for (int i = 0; i < count; i++)
+        {
+            var a = path.At(path.Length * i / count).Position;
+            var b = path.At(path.Length * (i + 1) / count).Position;
+            foreach (float h in new[] { 5.5f, 6.4f }) Beam(a + Vector3.Up * h, b + Vector3.Up * h, 0.05f);
+        }
+        int poles = Math.Max(1, (int)MathF.Ceiling(path.Length / 25));
+        for (int i = 0; i <= poles; i++)
+        {
+            var (p, dir) = path.At(path.Length * i / poles);
+            var right = Vector3.Cross(dir, Vector3.Up);
+            mesh.AddBox(p + right * 2.8f + Vector3.Up * 3.4f, right, Vector3.Up, dir, 0.2f, 6.8f, 0.2f, color, Surface.Metal);
+            mesh.AddBox(p + right * 1.4f + Vector3.Up * 6.4f, right, Vector3.Up, dir, 2.8f, 0.08f, 0.08f, color, Surface.Metal);
+        }
     }
 
     private static void AddBufferStop(MeshBuilder mesh, TrackPath path)

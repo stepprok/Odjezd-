@@ -1,4 +1,4 @@
-using ImGuiNET;
+﻿using ImGuiNET;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -38,7 +38,7 @@ public partial class EditorGame
     private string _planError = "";
     private int _planSide = 1;
 
-    private bool HasSegment => _tool == Tool.Build && _segment >= 0 && _segment < Map.Segments.Count;
+    private bool HasSegment => _segment >= 0 && _segment < Map.Segments.Count;
 
     private void CancelBuild()
     {
@@ -84,7 +84,14 @@ public partial class EditorGame
 
     private void HandleBuild(MouseState mouse, bool clicked)
     {
-        if (_tool != Tool.Build || WasPressed(Keys.Q))
+        if (_tool != Tool.Build)
+        {
+            SetSnapMark(null);
+            if (_start != null) { CancelBuild(); RebuildScene(); }
+            return;
+        }
+
+        if (WasPressed(Keys.Q))
         {
             bool dirty = _start != null || _segment >= 0;
             if (_tool == Tool.Build && _start == null) _tool = Tool.Select;
@@ -115,6 +122,7 @@ public partial class EditorGame
     {
         // přichycení na konec existující koleje
         var snap = FindEnd(mouse.Position);
+        SetSnapMark(snap?.Item1);
 
         if (_start == null)
         {
@@ -143,9 +151,15 @@ public partial class EditorGame
 
             _plan.Clear();
             float minRadius = TrackPath.MinRadius + (_tracks - 1) * _spacing;
-            if (target is Vector3 point && TrackPath.Create(_start.Value, _startDir, point, minRadius) is TrackPath main)
-                for (int t = 0; t < _tracks; t++)
-                    if (TrackOps.Parallel(main, t * _spacing * _side) is TrackPath track)
+            var main = new List<TrackPath>();
+            if (snap is var (e, outward) && Vector3.Distance(e, _start.Value) > 5)
+                main = Connect(_start.Value, _startDir, e, outward, minRadius);
+            else if (target is Vector3 point && TrackPath.Create(_start.Value, _startDir, point, minRadius) is TrackPath single)
+                main.Add(single);
+
+            for (int t = 0; t < _tracks; t++)
+                foreach (var part in main)
+                    if (TrackOps.Parallel(part, t * _spacing * _side) is TrackPath track)
                         _plan.Add(track);
             RebuildScene();
         }
@@ -159,12 +173,16 @@ public partial class EditorGame
 
         _history.Push(Snapshot());
         foreach (var path in _plan)
-            Map.Segments.Add(TrackOps.ToSegment(path, _buildSpeed, TrackKind.Main, CantFor(path, _buildSpeed)));
+            Map.Segments.Add(TrackOps.ToSegment(path, _buildSpeed, TrackKind.Main, CantFor(path, _buildSpeed))
+                             with { Style = _style, Wires = _wires });
 
-        var (last, lastDirection) = _plan[0].At(_plan[0].Length);
-        _status = $"Postaveno {_plan.Count}× {_plan[0].Length:0} m";
-        _start = last;
-        _startDir = lastDirection;
+        // hlavní kolej je prvních 1 nebo 2 dílů plánu
+        var endPart = _plan[Math.Max(0, _plan.Count / _tracks - 1)];
+        var (last, lastDirection) = endPart.At(endPart.Length);
+        bool connected = snap is var (snapped, _) && Vector3.Distance(snapped, last) < 0.5f;
+        _status = connected ? "Koleje spojeny" : "Úsek postaven";
+        _start = connected ? null : last;
+        _startDir = connected ? null : lastDirection;
         _height = last.Y;
         _plan.Clear();
         Changed();
@@ -207,7 +225,8 @@ public partial class EditorGame
 
         _history.Push(Snapshot());
         foreach (var path in _plan)
-            Map.Segments.Add(TrackOps.ToSegment(path, SwitchSpeed, TrackKind.Main, 0));
+            Map.Segments.Add(TrackOps.ToSegment(path, SwitchSpeed, TrackKind.Main, 0)
+                             with { Style = _style, Wires = _wires });
 
         var (first, firstDirection) = _plan[0].At(0);
         Map.Switches.Add(new TrackSwitch(TrackOps.ToPoint(first), firstDirection.X, firstDirection.Z, _planSide));
@@ -320,7 +339,7 @@ public partial class EditorGame
         var view = new Viewport(SceneArea);
         var projection = Camera.Projection(view.AspectRatio);
         (Vector3, Vector3)? best = null;
-        float bestDistance = 20;
+        float bestDistance = 35;
 
         foreach (var segment in Map.Segments)
         {
@@ -426,6 +445,7 @@ public partial class EditorGame
         }
         ImGui.Separator();
         ImGui.PushItemWidth(170);
+        DrawStylePicker(_style, _wires, (s, w) => { _style = s; _wires = w; });
 
         if (_mode == BuildMode.Switch)
         {

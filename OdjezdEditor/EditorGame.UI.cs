@@ -27,15 +27,17 @@ public partial class EditorGame
     private int ScreenWidth => GraphicsDevice.PresentationParameters.BackBufferWidth;
     private int ScreenHeight => GraphicsDevice.PresentationParameters.BackBufferHeight;
 
-    protected override Rectangle SceneArea => new(LeftWidth, MenuHeight,
-        Math.Max(1, ScreenWidth - LeftWidth - RightWidth),
-        Math.Max(1, ScreenHeight - MenuHeight - BottomHeight));
+    protected override Rectangle SceneArea => _route != null
+        ? new(0, 0, ScreenWidth, ScreenHeight)
+        : new(LeftWidth, MenuHeight, Math.Max(1, ScreenWidth - LeftWidth - RightWidth),
+              Math.Max(1, ScreenHeight - MenuHeight - BottomHeight));
 
     protected override void Draw(GameTime gameTime)
     {
         base.Draw(gameTime);
 
         _ui.BeginFrame(gameTime);
+        if (_route != null) { DrawDriveHud(); _ui.EndFrame(); return; }
         MenuHeight = (int)ImGui.GetFrameHeight();
         DrawMenu();
         DrawToolbar();
@@ -45,6 +47,12 @@ public partial class EditorGame
         DrawStatusBar();
         DrawTrackLabels();
         DrawBuildPanel();
+        DrawTileBar();
+        DrawStations();
+        DrawSignals();
+        DrawNature();
+        DrawStructures();
+        DrawScenarios();
         DrawGraphicsPanel();
         DrawViewportBadge();
         DrawDialogs();
@@ -114,7 +122,6 @@ public partial class EditorGame
         }
         if (ImGui.BeginMenu("Create"))
         {
-            if (ImGui.MenuItem("Track point")) AppendPoint();
             ImGui.MenuItem("Station", "later", false, false);
             ImGui.MenuItem("Building", "later", false, false);
             ImGui.EndMenu();
@@ -128,14 +135,12 @@ public partial class EditorGame
         {
             if (ImGui.MenuItem("Stavba a doprava", "", _tool == Tool.Build)) _tool = Tool.Build;
             ImGui.Separator();
-            if (ImGui.MenuItem("Add point to end")) AppendPoint();
             if (ImGui.MenuItem("Delete selected point", "", false, _selected >= 0)) DeleteSelected();
             ImGui.EndMenu();
         }
         if (ImGui.BeginMenu("Tools"))
         {
             if (ImGui.MenuItem("Select", "", _tool == Tool.Select)) _tool = Tool.Select;
-            if (ImGui.MenuItem("Place track point", "", _tool == Tool.AddPoint)) _tool = Tool.AddPoint;
             ImGui.Separator();
             if (ImGui.MenuItem("Play / test route", "F5")) PlayRoute();
             ImGui.EndMenu();
@@ -242,8 +247,13 @@ public partial class EditorGame
         BeginPanel("##tools", 0, MenuHeight, ToolbarWidth, ScreenHeight - MenuHeight - BottomHeight,
                    ImGuiWindowFlags.NoTitleBar);
         if (ToolButton("Select", Icon.Select, _tool == Tool.Select, true, "Vybrat bod")) _tool = Tool.Select;
-        if (ToolButton("Place", Icon.Place, _tool == Tool.AddPoint, true, "Přidat bod trati")) _tool = Tool.AddPoint;
+        if (ToolButton("Tily", Icon.Place, _tool == Tool.Tiles, true, "Rozšířit mapu")) _tool = Tool.Tiles;
         if (ToolButton("Koleje", Icon.Track, _tool == Tool.Build, true, "Stavba a doprava")) _tool = Tool.Build;
+        if (ToolButton("Stanice", Icon.Track, _tool == Tool.Stations, true, "Stanice")) _tool = Tool.Stations;
+        if (ToolButton("Signály", Icon.Graphics, _tool == Tool.Signals, true, "Signály")) _tool = Tool.Signals;
+        if (ToolButton("Příroda", Icon.Place, _tool == Tool.Nature, true, "Příroda")) _tool = Tool.Nature;
+        if (ToolButton("Stavby", Icon.Place, _tool == Tool.Structures, true, "Stavby")) _tool = Tool.Structures;
+        if (ToolButton("Jízda", Icon.Play, _tool == Tool.Scenarios, true, "Jízda")) _tool = Tool.Scenarios;
         ImGui.Separator();
         if (ToolButton("Delete", Icon.Delete, false, _selected >= 0 || HasSegment, "Smazat (Del)")) DeleteSelected();
         if (ToolButton("Undo", Icon.Undo, false, _history.CanUndo, "Zpět (Ctrl+Z)")) Undo();
@@ -266,6 +276,7 @@ public partial class EditorGame
                 if (ImGui.Selectable($"Point {i + 1}", _selected == i))
                 {
                     _selected = i;
+                    _segment = -1;
                     RebuildScene();
                 }
             ImGui.TreePop();
@@ -312,6 +323,13 @@ public partial class EditorGame
                 Changed();
             }
             if (ImGui.IsItemDeactivatedAfterEdit()) _history.Push(_before);
+        }
+        else if (HasSegment)
+        {
+            var segment = Map.Segments[_segment];
+            ImGui.Text($"Vybraný úsek {_segment + 1}");
+            DrawStylePicker(segment.Style, segment.Wires, (s, w) => SetKind(segment with { Style = s, Wires = w }));
+            if (ImGui.Button("Smazat (Del)")) DeleteSegment();
         }
         else ImGui.TextDisabled("Nothing selected");
 

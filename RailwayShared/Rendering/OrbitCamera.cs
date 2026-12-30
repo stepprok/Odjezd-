@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
 namespace RailwayShared.Rendering;
@@ -29,6 +29,8 @@ public class OrbitCamera
         _distance = 30f;
     }
 
+    public void LookAt(Vector3 target) => _target = target;
+
     public virtual void Update(GameTime time, KeyboardState keys, MouseState mouse,
                        bool allowKeyboard, bool allowMouse)
     {
@@ -44,7 +46,7 @@ public class OrbitCamera
             }
 
             int wheel = mouse.ScrollWheelValue - previous.ScrollWheelValue;
-            _distance = MathHelper.Clamp(_distance - wheel * 0.02f, 3f, 200f);
+            _distance = MathHelper.Clamp(_distance - wheel * 0.02f, 3f, 600f);
         }
 
         if (!allowKeyboard || keys.IsKeyDown(Keys.LeftControl) || keys.IsKeyDown(Keys.RightControl))

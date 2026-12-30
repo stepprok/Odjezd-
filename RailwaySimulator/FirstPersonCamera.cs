@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using RailwayShared.Rendering;
 
@@ -32,7 +32,7 @@ public class FirstPersonCamera : OrbitCamera
 
     public void Place(Vector3 feet, Vector3 direction)
     {
-        _position = new Vector3(feet.X, TestScene.Terrain.HeightAt(feet.X, feet.Z) + EyeHeight, feet.Z);
+        _position = new Vector3(feet.X, TestScene.HeightAt(feet.X, feet.Z) + EyeHeight, feet.Z);
         _yaw = MathF.Atan2(direction.X, -direction.Z);
         _pitch = 0;
     }
@@ -69,9 +69,8 @@ public class FirstPersonCamera : OrbitCamera
         var next = _position + step;
         // zkušební budova je pevná
         if (next.X > -10.9f && next.X < -5.1f && next.Z > -5.4f && next.Z < 5.4f) return;
-        next.X = MathHelper.Clamp(next.X, -99, 99);
-        next.Z = MathHelper.Clamp(next.Z, -99, 99);
-        next.Y = TestScene.Terrain.HeightAt(next.X, next.Z) + EyeHeight;
+        if (!TestScene.OnMap(next.X, next.Z)) return;
+        next.Y = TestScene.HeightAt(next.X, next.Z) + EyeHeight;
         _position = next;
     }
 }
