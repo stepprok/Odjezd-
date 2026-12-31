@@ -19,7 +19,7 @@ public class OrbitCamera
     public virtual Matrix View => Matrix.CreateLookAt(Position, _target, Vector3.Up);
 
     public virtual Matrix Projection(float aspectRatio) =>
-        Matrix.CreatePerspectiveFieldOfView(MathHelper.PiOver4, aspectRatio, 0.1f, 2000f);
+        Matrix.CreatePerspectiveFieldOfView(MathHelper.PiOver4, aspectRatio, 0.4f, 2000f);
 
         public void Reset()
     {

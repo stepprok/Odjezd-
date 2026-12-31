@@ -8,13 +8,15 @@ namespace RailwayShared.Rendering;
 public class SceneRenderer
 {
     private const int ShadowSize = 2048;
-    private const float ShadowArea = 130f;
+    private const float ShadowNear = 80f, ShadowFar = 480f;   // strany obou úrovní stínů v metrech
+    private const float DetailDistance = 160f;
     private const float WaterHeight = -0.1f;
 
     private readonly GraphicsDevice _device;
     private readonly Effect _scene, _post;
     private readonly Dictionary<Surface, Material> _materials = new();
-    private readonly List<(Surface Surface, VertexBuffer Buffer, float X)> _meshes = new();
+    private record Chunk(Surface Surface, VertexBuffer Buffer, BoundingBox Box, bool Detail);
+    private readonly List<Chunk> _chunks = new();
     private readonly Texture2D _noise;
     private readonly ParticleSystem _particles = new();
     private readonly RenderTarget2D _shadow;
@@ -46,7 +48,8 @@ public class SceneRenderer
     public Vector3 HeadPosition, HeadDirection = Vector3.Forward;
     public bool HeadlightOn;
     public bool Culling;
-    private float _focusX;
+    // měkký stín na koleji pod vozidly
+    public VertexPositionColorTexture[]? Contact;
     private Texture2D? _white;
 
     public SceneRenderer(GraphicsDevice device, ContentManager content)
@@ -57,27 +60,44 @@ public class SceneRenderer
         _noise = ProceduralTextures.CreateNoise(device);
         foreach (var surface in Enum.GetValues<Surface>())
             _materials[surface] = ProceduralTextures.Create(device, surface);
-        _shadow = new RenderTarget2D(device, ShadowSize, ShadowSize, false, SurfaceFormat.Single, DepthFormat.Depth24);
+        _shadow = new RenderTarget2D(device, ShadowSize * 2, ShadowSize, false, SurfaceFormat.Single, DepthFormat.Depth24);
     }
 
     public void SetScene(MeshBuilder mesh)
     {
-        foreach (var (_, buffer, _) in _meshes) buffer.Dispose();
-        _meshes.Clear();
+        foreach (var chunk in _chunks) chunk.Buffer.Dispose();
+        _chunks.Clear();
+        AddChunks(mesh, false);
+        if (mesh.HasDetail) AddChunks(mesh.Detail, true);
+        // stejné materiály po sobě, ať se textury nepřepínají zbytečně
+        _chunks.Sort((a, b) => a.Surface.CompareTo(b.Surface));
+    }
+
+    // po čtvercích 200 x 200 m podle prvního vrcholu trojúhelníku
+    private void AddChunks(MeshBuilder mesh, bool detail)
+    {
         foreach (var (surface, vertices) in mesh.Parts)
         {
-            if (vertices.Count == 0) continue;
-            // po kusech 300 m, podle středu trojúhelníku
-            foreach (var chunk in Enumerable.Range(0, vertices.Count / 3)
-                         .GroupBy(t => (int)MathF.Floor(vertices[t * 3].Position.X / 300)))
+            var cells = new Dictionary<(int, int), List<SceneVertex>>();
+            for (int t = 0; t + 2 < vertices.Count; t += 3)
             {
-                var part = chunk.SelectMany(t => new[] { vertices[t * 3], vertices[t * 3 + 1], vertices[t * 3 + 2] }).ToArray();
+                var key = ((int)MathF.Floor(vertices[t].Position.X / 200), (int)MathF.Floor(vertices[t].Position.Z / 200));
+                if (!cells.TryGetValue(key, out var list)) cells[key] = list = new();
+                list.Add(vertices[t]); list.Add(vertices[t + 1]); list.Add(vertices[t + 2]);
+            }
+            foreach (var list in cells.Values)
+            {
+                var part = list.ToArray();
                 var buffer = new VertexBuffer(_device, SceneVertex.Declaration, part.Length, BufferUsage.WriteOnly);
                 buffer.SetData(part);
-                _meshes.Add((surface, buffer, chunk.Key * 300 + 150));
+                var box = BoundingBox.CreateFromPoints(part.Select(v => v.Position));
+                _chunks.Add(new Chunk(surface, buffer, box, detail));
             }
         }
     }
+
+    private static float DistanceTo(BoundingBox box, Vector3 point) =>
+        Vector3.Distance(Vector3.Clamp(point, box.Min, box.Max), point);
 
     public void Draw(GameTime time, OrbitCamera camera, Rectangle area, GraphicsSettings settings)
     {
@@ -96,14 +116,19 @@ public class SceneRenderer
         // čím níž je slunce, tím teplejší světlo
         var sunColor = Vector3.Lerp(new Vector3(3.2f, 1.6f, 0.7f), new Vector3(3.0f, 2.85f, 2.6f),
                                     MathHelper.Clamp((settings.SunElevation - 5) / 45f, 0, 1));
-        var lightViewProj = LightMatrix(camera.Target, sun);
+        var lightNear = LightMatrix(camera.Target, sun, ShadowNear, 150);
+        var lightFar = LightMatrix(camera.Target, sun, ShadowFar, 400);
 
         foreach (var effect in new[] { _scene, _post })
         {
             Set(effect, "SunDir", sun);
             Set(effect, "SunColor", sunColor);
             Set(effect, "Time", _time);
-            Set(effect, "LightViewProj", lightViewProj);
+            Set(effect, "LightViewProj", lightNear);
+            Set(effect, "LightViewProjFar", lightFar);
+            Set(effect, "ShadowOffset", new Vector2(ShadowNear, ShadowFar) / ShadowSize);
+            // posun v metrech dělený hloubkovým rozsahem obou projekcí
+            Set(effect, "ShadowBias", new Vector2(0.04f / 299, 0.25f / 799));
             Set(effect, "ShadowTexel", 1f / ShadowSize);
             Set(effect, "ShadowsOn", settings.Shadows ? 1f : 0f);
             Set(effect, "NoiseMap", _noise);
@@ -112,8 +137,7 @@ public class SceneRenderer
             Set(effect, "HeadOn", HeadlightOn ? 1f : 0f);
         }
 
-        _focusX = camera.Target.X;
-        DrawShadows();
+        DrawShadows(lightNear, lightFar, camera.Position);
 
         var mirror = Matrix.CreateReflection(new Plane(Vector3.Up, -WaterHeight));
         if (settings.Reflections && settings.Puddles > 0)
@@ -124,6 +148,20 @@ public class SceneRenderer
         }
 
         DrawWorld(_color!, viewProj, camera.Position, settings, false);
+
+        if (settings.AmbientOcclusion && Contact is { Length: > 0 })
+        {
+            _scene.CurrentTechnique = _scene.Techniques["Contact"];
+            Set(_scene, "ViewProj", viewProj);
+            _device.BlendState = ParticleBlend;
+            _device.DepthStencilState = DepthStencilState.DepthRead;
+            _device.RasterizerState = RasterizerState.CullNone;
+            foreach (var pass in _scene.CurrentTechnique.Passes)
+            {
+                pass.Apply();
+                _device.DrawUserPrimitives(PrimitiveType.TriangleList, Contact, 0, Contact.Length / 3);
+            }
+        }
 
         if (settings.Particles)
         {
@@ -159,7 +197,7 @@ public class SceneRenderer
         FullScreen(_post, "Composite");
     }
 
-    private void DrawShadows()
+    private void DrawShadows(Matrix near, Matrix far, Vector3 eye)
     {
         // mapu nesmí zároveň číst žádný sampler
         for (int i = 0; i < 8; i++) _device.Textures[i] = null;
@@ -170,12 +208,21 @@ public class SceneRenderer
         _device.RasterizerState = RasterizerState.CullNone;
         _scene.CurrentTechnique = _scene.Techniques["Shadows"];
 
-        foreach (var (surface, buffer, x) in _meshes)
+        // dvě úrovně vedle sebe v jedné textuře
+        foreach (var (matrix, offset, isNear) in new[] { (near, 0, true), (far, ShadowSize, false) })
         {
-            if (surface is Surface.Ground or Surface.Glow || Culling && MathF.Abs(x - _focusX) > 450) continue;
-            DrawBuffer(buffer);
+            _device.Viewport = new Viewport(offset, 0, ShadowSize, ShadowSize);
+            Set(_scene, "LightViewProj", matrix);
+            var frustum = new BoundingFrustum(matrix);
+            foreach (var chunk in _chunks)
+            {
+                if (chunk.Surface is Surface.Ground or Surface.Glow) continue;
+                if (chunk.Detail && (!isNear || DistanceTo(chunk.Box, eye) > DetailDistance)) continue;
+                if (frustum.Intersects(chunk.Box)) DrawBuffer(chunk.Buffer);
+            }
+            DrawVehicle(true);
         }
-        DrawVehicle(true);
+        Set(_scene, "LightViewProj", near);
     }
 
     private void DrawWorld(RenderTarget2D target, Matrix viewProj, Vector3 eye, GraphicsSettings settings, bool mirrored)
@@ -202,25 +249,35 @@ public class SceneRenderer
         // při kreslení odrazu se jeho textura nesmí číst
         Set(_scene, "ReflectionMap", mirrored ? _noise : _reflection!);
 
-        foreach (var (surface, buffer, x) in _meshes)
+        var frustum = new BoundingFrustum(viewProj);
+        Surface? bound = null;
+        foreach (var chunk in _chunks)
         {
-            if (mirrored && surface == Surface.Ground || Culling && MathF.Abs(x - _focusX) > 1100) continue;
-            var material = _materials[surface];
-            Set(_scene, "AlbedoMap", material.Albedo);
-            Set(_scene, "NormalMap", material.Normal);
-            Set(_scene, "OrmMap", material.Orm);
-            var (bump, detail) = surface switch
+            var surface = chunk.Surface;
+            if (mirrored && (surface == Surface.Ground || chunk.Detail) || !frustum.Intersects(chunk.Box)) continue;
+            if (chunk.Detail && DistanceTo(chunk.Box, eye) > DetailDistance) continue;
+            if (Culling && DistanceTo(chunk.Box, eye) > 1300) continue;
+            if (bound != surface)
             {
-                Surface.Ground => (1.5f, 0.9f), Surface.Gravel => (1.6f, 0.4f), Surface.Plaster => (1.3f, 0.3f),
-                Surface.Roof => (1.5f, 0.2f), Surface.Wood => (1.4f, 0.25f), Surface.Bark => (1.7f, 0.4f),
-                Surface.Leaves => (1.4f, 0.6f), Surface.Metal => (1f, 0.1f), _ => (0f, 0f)
-            };
-            Set(_scene, "BumpStrength", bump);
-            Set(_scene, "DetailStrength", detail);
-            Set(_scene, "Translucency", surface == Surface.Leaves ? 1f : 0f);
-            Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
-            Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
-            DrawBuffer(buffer);
+                bound = surface;
+                var material = _materials[surface];
+                Set(_scene, "AlbedoMap", material.Albedo);
+                Set(_scene, "NormalMap", material.Normal);
+                Set(_scene, "OrmMap", material.Orm);
+                var (bump, detail) = surface switch
+                {
+                    Surface.Ground => (0.8f, 0.35f), Surface.Gravel => (1.4f, 0.35f), Surface.Plaster => (0.8f, 0.2f),
+                    Surface.Roof => (1.3f, 0.2f), Surface.Wood => (1.2f, 0.2f), Surface.Bark => (1.6f, 0.4f),
+                    Surface.Leaves => (1.4f, 0.6f), Surface.Metal => (0.6f, 0f), _ => (0f, 0f)
+                };
+                Set(_scene, "BumpStrength", bump);
+                Set(_scene, "DetailStrength", detail);
+                Set(_scene, "Translucency", surface == Surface.Leaves ? 1f : 0f);
+                Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
+                Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
+                Set(_scene, "Variation", surface == Surface.Ground ? 1f : 0f);
+            }
+            DrawBuffer(chunk.Buffer);
         }
         DrawVehicle(false);
     }
@@ -254,6 +311,7 @@ public class SceneRenderer
                 Set(_scene, "Translucency", 0f);
                 Set(_scene, "Emissive", glow);
                 Set(_scene, "Puddles", 0f);
+                Set(_scene, "Variation", 0f);
             }
             foreach (var pass in _scene.CurrentTechnique.Passes)
             {
@@ -287,17 +345,17 @@ public class SceneRenderer
         }
     }
 
-    private static Matrix LightMatrix(Vector3 focus, Vector3 sun)
+    private static Matrix LightMatrix(Vector3 focus, Vector3 sun, float area, float distance)
     {
         // posun po celých texelech, aby se okraje stínů nechvěly
         var rotation = Matrix.CreateLookAt(sun, Vector3.Zero, Vector3.Up);
         var local = Vector3.Transform(focus, rotation);
-        float texel = ShadowArea / ShadowSize;
+        float texel = area / ShadowSize;
         local.X = MathF.Floor(local.X / texel) * texel;
         local.Y = MathF.Floor(local.Y / texel) * texel;
         var center = Vector3.Transform(local, Matrix.Invert(rotation));
-        return Matrix.CreateLookAt(center + sun * 150, center, Vector3.Up) *
-               Matrix.CreateOrthographic(ShadowArea, ShadowArea, 1, 320);
+        return Matrix.CreateLookAt(center + sun * distance, center, Vector3.Up) *
+               Matrix.CreateOrthographic(area, area, 1, distance < 200 ? 300 : 800);
     }
 
     private void Resize(int width, int height)

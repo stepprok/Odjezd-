@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using RailwayShared.Geometry;
 
@@ -44,6 +45,30 @@ public class Consist
         return Vehicles[0].Lamps(route, front, 1)
             .Concat(last.Vehicle.Lamps(route, front - last.Offset, -1)).ToArray();
     }
+
+    // tmavý pruh na koleji pod vozidlem; na koncích se vytrácí
+    public static IEnumerable<VertexPositionColorTexture> Contact(Route route, float front, float length)
+    {
+        const float Width = 3.4f, Height = 0.14f, Strength = 0.6f;
+        int count = Math.Max(3, (int)MathF.Ceiling(length / 2.5f));
+        VertexPositionColorTexture V(int i, int side)
+        {
+            float s = front - length * i / count;
+            var along = Vector3.Normalize(route.At(s + 1) - route.At(s - 1));
+            var right = Vector3.Normalize(Vector3.Cross(along, Vector3.Up));
+            float alpha = i == 0 || i == count ? 0 : Strength;
+            return new(route.At(s) + right * (side * Width / 2) + Vector3.Up * Height,
+                       new Color(0, 0, 0) { A = (byte)(alpha * 255) }, new Vector2((side + 1) / 2f, 0));
+        }
+        for (int i = 0; i < count; i++)
+        {
+            yield return V(i, -1); yield return V(i, 1); yield return V(i + 1, 1);
+            yield return V(i, -1); yield return V(i + 1, 1); yield return V(i + 1, -1);
+        }
+    }
+
+    public IEnumerable<VertexPositionColorTexture> Contact(Route route, float front) =>
+        Placed().SelectMany(p => Contact(route, front - p.Offset, p.Vehicle.Length));
 
     public bool IsInside(Texture2D texture) => Vehicles.Any(v => v.Inside == texture);
 

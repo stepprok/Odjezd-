@@ -85,6 +85,7 @@ public partial class EditorGame
         _route = null;
         StopSounds();
         Renderer.Vehicle = null;
+        Renderer.Contact = null;
         Renderer.Actors = null;
         Renderer.Glowing = null;
         Renderer.HeadlightOn = false;
@@ -164,6 +165,7 @@ public partial class EditorGame
 
         var vehicle = _consist!.Build(_route, _front, _doorOpen, _doorSide);
         Renderer.Vehicle = vehicle.Concat(OtherVehicles()).ToArray();
+        Renderer.Contact = _consist.Contact(_route, _front).Concat(OtherContacts()).ToArray();
         ApplyLights(vehicle);
 
         var head = _route.At(_front);

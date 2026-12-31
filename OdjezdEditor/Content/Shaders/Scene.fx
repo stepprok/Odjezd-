@@ -9,6 +9,7 @@ float Emissive;       // náhled stavby a výběr
 float BumpStrength;   // síla normal mapy
 float DetailStrength; // druhá, hrubší vrstva normal mapy
 float Puddles;        // kaluže s odrazem (jen zem)
+float Variation;      // proměnlivá barva trávy (jen zem)
 float ClipOn;         // 1 při kreslení odrazu
 float ClipHeight;
 float ReflectionOn;
@@ -96,19 +97,27 @@ float4 LitPS(VsOut i) : COLOR0
     bump = normalize(bump);
 
     float3 V = normalize(CameraPos - i.World);
-    float3 geo = normalize(i.Normal);
+    float3 geo = dot(i.Normal, i.Normal) > 0.0001 ? normalize(i.Normal) : float3(0, 1, 0);
     geo *= dot(geo, V) < 0 ? -1.0 : 1.0;
-    // tečny srovnáme do roviny povrchu, aby reliéf fungoval i na svazích
-    float3 T = normalize(i.Tangent - geo * dot(geo, i.Tangent));
-    float3 B = i.Bitangent - geo * dot(geo, i.Bitangent);
-    B = normalize(B - T * dot(T, B));
+    // tečny srovnáme do roviny povrchu; když je tečna rovnoběžná s normálou
+    // (čela vozů, koruny stromů), vezme se náhradní, jinak by vznikly černé fleky
+    float3 T = i.Tangent - geo * dot(geo, i.Tangent);
+    float3 spare = cross(geo, abs(geo.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0));
+    T = normalize(dot(T, T) > 0.001 ? T : spare);
+    float3 B = cross(geo, T);
+    B *= dot(B, i.Bitangent) < 0 ? -1.0 : 1.0;
     float3 N = normalize(bump.x * T + bump.y * B + bump.z * geo);
 
     // velké barevné skvrny, ať se textura viditelně neopakuje
     float macro = Noise(i.World.xz * 0.011);
     albedo *= 0.75 + macro * 0.5;
+    // suchá a šťavnatá místa na loukách
+    float dry = smoothstep(0.42, 0.66, Noise(i.World.xz * 0.0041 + 0.71));
+    float lush = smoothstep(0.52, 0.70, Noise(i.World.xz * 0.027 + 0.19));
+    albedo *= lerp(float3(1, 1, 1), lerp(float3(0.92, 1.03, 0.85), float3(1.35, 1.08, 0.66), dry), Variation);
+    albedo *= 1 - lush * Variation * 0.22;
 
-    float puddle = smoothstep(0.60, 0.68, Noise(i.World.xz * 0.019 + 0.37)) * Puddles * step(i.World.y, -0.05);   // na svazích kaluže nejsou
+    float puddle = smoothstep(0.67, 0.73, Noise(i.World.xz * 0.019 + 0.37)) * Puddles * step(i.World.y, -0.05);   // na svazích kaluže nejsou
     float rough = lerp(orm.g, 0.04, puddle);
     float metal = orm.b * (1 - puddle);
     albedo *= 1 - puddle * 0.6;
@@ -118,13 +127,12 @@ float4 LitPS(VsOut i) : COLOR0
     float3 L = SunDir;
     float3 H = normalize(L + V);
     float nl = saturate(dot(N, L));
-    float nv = saturate(dot(N, V)) + 0.001;
+    float nv = min(saturate(dot(N, V)) + 0.001, 1.0);
     float nh = saturate(dot(N, H));
     float vh = saturate(dot(V, H));
 
     float angle = frac(sin(dot(i.World.xz, float2(12.9898, 78.233))) * 43758.5453) * 6.2831;
-    float bias = 0.0006 + 0.0016 * (1 - saturate(dot(geo, L)));
-    float shadow = Shadow(i.World + geo * 0.03, bias, angle);
+    float shadow = Shadow(i.World, geo, saturate(dot(geo, L)), angle);
 
     // GGX
     float a = max(rough * rough, 0.012);
@@ -168,7 +176,7 @@ float4 LitPS(VsOut i) : COLOR0
     color = lerp(color, albedo * 2.2, Emissive);
 
     float dist = length(i.World - CameraPos);
-    float fog = 1 - exp(-max(dist - 40, 0) * 0.0028);
+    float fog = 1 - exp(-max(dist - 90, 0) * 0.0012);
     color = lerp(color, SkyGradient(normalize(float3(-V.x, 0.03, -V.z))), fog * (1 - Emissive));
 
     return float4(color, i.Clip.w);   // alfa = hloubka pro postprocess
@@ -250,6 +258,15 @@ float4 PartPS(PartOut i) : COLOR0
     return float4(i.Color.rgb * 1.6, i.Color.a * soft * soft);
 }
 
+// ---------- kontaktní stín pod vozidly ----------
+
+float4 ContactPS(PartOut i) : COLOR0
+{
+    float edge = 1 - smoothstep(0.55, 1.0, abs(i.Uv.x * 2 - 1));
+    return float4(0, 0, 0, i.Color.a * edge);
+}
+
+technique Contact  { pass P0 { VertexShader = compile vs_3_0 PartVS();   PixelShader = compile ps_3_0 ContactPS(); } }
 technique Lit      { pass P0 { VertexShader = compile vs_3_0 LitVS();    PixelShader = compile ps_3_0 LitPS(); } }
 technique Shadows  { pass P0 { VertexShader = compile vs_3_0 ShadowVS(); PixelShader = compile ps_3_0 ShadowPS(); } }
 technique Skybox   { pass P0 { VertexShader = compile vs_3_0 SkyVS();    PixelShader = compile ps_3_0 SkyPS(); } }

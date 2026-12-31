@@ -91,9 +91,9 @@ float4 EffectsPS(VsOut i) : COLOR0
     for (int k = 0; k < 20; k++)
     {
         float3 p = CameraPos + dir * stepLength * (k + noise);
-        float4 s = mul(float4(p, 1), LightViewProj);
-        float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
-        float stored = tex2Dlod(ShadowSampler, float4(uv, 0, 0)).r;
+        float4 s = mul(float4(p, 1), LightViewProjFar);
+        float2 uv = saturate(s.xy * float2(0.5, -0.5) + 0.5);
+        float stored = tex2Dlod(ShadowSampler, float4(uv.x * 0.5 + 0.5, uv.y, 0, 0)).r;
         float density = exp(-max(p.y, 0) * 0.09);
         sunlit += max(step(s.z - 0.001, stored), 1 - ShadowsOn) * density;
     }

@@ -3,7 +3,11 @@ float3 SunDir;
 float3 SunColor;
 float Time;
 
+// stíny mají dvě úrovně v jedné textuře: vlevo ostrá blízká, vpravo vzdálená
 float4x4 LightViewProj;
+float4x4 LightViewProjFar;
+float2 ShadowOffset;   // velikost texelu ve světě (blízká, vzdálená)
+float2 ShadowBias;     // v jednotkách hloubky (blízká, vzdálená)
 float ShadowTexel;
 float ShadowsOn;
 
@@ -53,20 +57,30 @@ float3 Sky(float3 dir)
     return sky;
 }
 
-// 1 = na slunci, 0 = ve stínu. PCF se 16 vzorky ve spirále.
-float Shadow(float3 world, float bias, float angle)
+// 1 = na slunci, 0 = ve stínu. PCF se 12 vzorky ve spirále.
+float Shadow(float3 world, float3 normal, float nl, float angle)
 {
-    float4 p = mul(float4(world, 1), LightViewProj);
-    float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
-    float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(p.z, 1.0);
+    float slope = 1 + 2 * (1 - nl);
+    float4 pn = mul(float4(world + normal * ShadowOffset.x * slope, 1), LightViewProj);
+    float4 pf = mul(float4(world + normal * ShadowOffset.y * slope, 1), LightViewProjFar);
+    float2 uvn = pn.xy * float2(0.5, -0.5) + 0.5;
+    float2 uvf = pf.xy * float2(0.5, -0.5) + 0.5;
+    float near = step(abs(uvn.x - 0.5), 0.47) * step(abs(uvn.y - 0.5), 0.47);
+    float2 uv = lerp(uvf, uvn, near);
+    float z = lerp(pf.z, pn.z, near) - lerp(ShadowBias.y, ShadowBias.x, near) * slope;
+    float inside = step(abs(uv.x - 0.5), 0.495) * step(abs(uv.y - 0.5), 0.495);
+    float radius = lerp(1.3, 2.2, near) * ShadowTexel;
+    float2 turn = float2(cos(angle), sin(angle)) * radius;
+
     float sunlit = 0;
     [unroll]
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 12; i++)
     {
-        float r = sqrt((i + 0.5) / 16.0) * 3.2 * ShadowTexel;
-        float a = i * 2.39996 + angle;
-        float depth = tex2Dlod(ShadowSampler, float4(uv + float2(cos(a), sin(a)) * r, 0, 0)).r;
-        sunlit += step(p.z - bias, depth);
+        float r = sqrt((i + 0.5) / 12.0);
+        float2 o = float2(cos(i * 2.39996), sin(i * 2.39996)) * r;
+        float2 at = uv + float2(o.x * turn.x - o.y * turn.y, o.x * turn.y + o.y * turn.x);
+        float depth = tex2Dlod(ShadowSampler, float4(at.x * 0.5 + 0.5 * (1 - near), at.y, 0, 0)).r;
+        sunlit += step(z, depth);
     }
-    return lerp(1.0, sunlit / 16.0, inside * ShadowsOn);
+    return lerp(1.0, sunlit / 12.0, inside * ShadowsOn);
 }

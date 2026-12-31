@@ -46,6 +46,10 @@ public partial class EditorGame
         }
     }
 
+    private IEnumerable<Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture> OtherContacts() =>
+        _others.Where(o => Vector3.Distance(o.Meet, _route!.At(_front)) < 900 || o.Leaving)
+               .SelectMany(o => Consist.Contact(o.Route, o.Front, TrainModel.UnitLength));
+
     // vozidla protijedoucích vlaků
     private IEnumerable<(Microsoft.Xna.Framework.Graphics.Texture2D, SceneVertex[])> OtherVehicles() =>
         _others.Where(o => Vector3.Distance(o.Meet, _route!.At(_front)) < 900 || o.Leaving)

@@ -22,8 +22,8 @@ public static class ProceduralTextures
 
         float strength = surface switch
         {
-            Surface.Gravel => 9f, Surface.Plaster => 4.5f, Surface.Roof => 8f, Surface.Bark => 8f,
-            Surface.Ground => 5.5f, Surface.Wood => 5f, Surface.Leaves => 5f,
+            Surface.Gravel => 8f, Surface.Plaster => 1.6f, Surface.Roof => 8f, Surface.Bark => 8f,
+            Surface.Ground => 2.5f, Surface.Wood => 5f, Surface.Leaves => 5f,
             Surface.Metal => 0.8f, Surface.Glow => 0f, _ => 3.5f
         };
 
@@ -95,16 +95,11 @@ public static class ProceduralTextures
                 var color = Vector3.Lerp(new Vector3(0.85f + brush * 0.15f), new Vector3(0.55f, 0.33f, 0.22f), rust);
                 return new(brush * 0.2f, color, 1, 0.22f + brush * 0.12f + rust * 0.45f, 1 - rust * 0.8f);
             }
-            case Surface.Plaster:
+            case Surface.Plaster:   // hladká omítka / beton
             {
-                float row = MathF.Floor(v * 12);
-                float bu = u * 6 + (row % 2) * 0.5f;
-                float joint = Smooth(0.02f, 0.06f, Math.Min(Frac(bu), 1 - Frac(bu)))
-                              * Smooth(0.04f, 0.12f, Math.Min(Frac(v * 12), 1 - Frac(v * 12)));
-                float n = Fbm(u, v, 32, 4, 8);
-                float tone = Hash((int)MathF.Floor(bu) % 6, (int)row, 9);
-                return new(joint * 0.6f + n * 0.35f, new Vector3(0.75f + tone * 0.25f + n * 0.15f) * (0.8f + joint * 0.2f),
-                           0.6f + joint * 0.4f, 0.85f, 0);
+                float grain = Fbm(u, v, 64, 3, 8), stain = Fbm(u, v, 5, 4, 9);
+                return new(grain, new Vector3(0.86f + grain * 0.12f + stain * 0.14f),
+                           0.85f + grain * 0.15f, 0.88f, 0);
             }
             case Surface.Roof:
             {

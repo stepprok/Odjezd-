@@ -6,7 +6,7 @@ namespace RailwayShared.Rendering;
 
 public static class TestScene
 {
-    private const float Gauge = 1.435f;
+    private const float Gauge = TrackMesh.Gauge;
 
     public static readonly Vector3 ChimneyTop = new(-7f, 5.9f, 2.5f);
 
@@ -93,16 +93,13 @@ public static class TestScene
     // tint != null = náhled stavby nebo zvýraznění výběru
     public static void AddPath(MeshBuilder mesh, TrackPath path, TrackSegment segment, Color? tint)
     {
-        int count = Math.Max(1, (int)MathF.Ceiling(path.Length / 1.5f));
-        float step = path.Length / count;
         float ramp = MathF.Max(1, MathF.Min(20, path.Length / 3));   // náběh náklonu
-        var ballast = segment.Kind == TrackKind.Siding ? new Color(128, 104, 86)
-                    : segment.Kind == TrackKind.Station ? new Color(168, 160, 150)
-                    : new Color(150, 140, 130);
+        var ballast = segment.Kind == TrackKind.Siding ? new Color(122, 104, 90)
+                    : segment.Kind == TrackKind.Station ? new Color(158, 152, 145)
+                    : new Color(146, 138, 130);
 
-        for (int i = 0; i < count; i++)
+        TrackMesh.Frame At(float s)
         {
-            float s = (i + 0.5f) * step;
             var (position, direction) = path.At(s);
             float grade = path.Grade(s);
             var forward = Vector3.Normalize(new Vector3(direction.X, grade, direction.Z));
@@ -117,43 +114,47 @@ public static class TestScene
             var right = flatRight * MathF.Cos(angle) - flatUp * MathF.Sin(angle);
             var up = flatUp * MathF.Cos(angle) + flatRight * MathF.Sin(angle);
             position += flatUp * (MathF.Abs(MathF.Sin(angle)) * 0.9f);
+            return new TrackMesh.Frame(position, right, up, forward);
+        }
 
-            float stretch = MathF.Sqrt(1 + grade * grade);
-            // vnější strana oblouku je delší, proto se díly trochu prodlouží
-            float Piece(float offset) => step * stretch * (path.Radius is float r ? MathF.Abs((r - offset) / r) : 1) + 0.05f;
-            float outer = step * stretch * (path.Radius is float radius ? 1 + 1.8f / MathF.Abs(radius) : 1) + 0.05f;
+        // na rovné vodorovné koleji stačí delší díly
+        bool simple = path.Radius == null && MathF.Abs(path.Grade(path.Length / 2)) < 0.001f;
+        int count = Math.Max(1, (int)MathF.Ceiling(path.Length / (simple ? 3f : 1.5f)));
+        float step = path.Length / count;
 
-            mesh.AddBox(position - up * 0.04f, right, up, forward, 3.6f, 0.12f, outer,
-                        tint ?? ballast, tint == null ? Surface.Gravel : Surface.Glow);
-            if (tint == null)
-                for (int k = 0; k < 2; k++)
-                {
-                    var (color, surface) = segment.Style switch
-                    {
-                        TrackStyle.Brown => (new Color(176, 128, 72), Surface.Wood),
-                        TrackStyle.Concrete => (new Color(220, 218, 212), Surface.Plaster),
-                        _ => (new Color(70, 52, 40), Surface.Wood)
-                    };
-                    mesh.AddBox(position + forward * ((k - 0.5f) * step / 2) + up * 0.07f,
-                                right, up, forward, 2.5f, 0.1f, 0.25f, color, surface);
-                }
-
-            foreach (float side in new[] { -1f, 1f })
-            {
-                float o = side * Gauge / 2;
-                mesh.AddBox(position + right * o + up * 0.2f, right, up, forward,
-                            0.07f, 0.16f, Piece(o), tint ?? new Color(190, 188, 184),
-                            tint == null ? Surface.Metal : Surface.Glow);
-            }
+        var previous = At(0);
+        for (int i = 0; i < count; i++)
+        {
+            var next = At((i + 1) * step);
+            TrackMesh.Run(mesh, previous, next, ballast, tint);
 
             if (tint == null && segment.Kind == TrackKind.Station && segment.Platform != 0)
             {
+                var middle = At((i + 0.5f) * step);
                 float o = segment.Platform * 2.4f;
-                mesh.AddBox(position + flatRight * o + flatUp * 0.25f, flatRight, flatUp, forward,
-                            1.4f, 0.6f, Piece(o), new Color(185, 182, 176), Surface.Plaster);
-                mesh.AddBox(position + flatRight * (o - segment.Platform * 0.62f) + flatUp * 0.56f,
-                            flatRight, flatUp, forward, 0.14f, 0.03f, Piece(o), new Color(240, 196, 60), Surface.Plaster);
+                float piece = Vector3.Distance(previous.Position, next.Position) + 0.05f;
+                var flatRight = Vector3.Normalize(Vector3.Cross(middle.Forward, Vector3.Up));
+                var flatUp = Vector3.Cross(flatRight, middle.Forward);
+                mesh.AddBox(middle.Position + flatRight * o + flatUp * 0.25f, flatRight, flatUp, middle.Forward,
+                            1.4f, 0.6f, piece, new Color(185, 182, 176), Surface.Plaster);
+                mesh.AddBox(middle.Position + flatRight * (o - segment.Platform * 0.62f) + flatUp * 0.56f,
+                            flatRight, flatUp, middle.Forward, 0.14f, 0.03f, piece, new Color(240, 196, 60), Surface.Plaster);
             }
+            previous = next;
+        }
+
+        if (tint == null)
+        {
+            var (color, surface) = segment.Style switch
+            {
+                TrackStyle.Brown => (new Color(150, 108, 72), Surface.Wood),
+                TrackStyle.Concrete => (new Color(188, 184, 176), Surface.Plaster),
+                _ => (new Color(92, 70, 55), Surface.Wood)
+            };
+            int sleepers = Math.Max(1, (int)(path.Length / TrackMesh.SleeperSpacing));
+            float spacing = path.Length / sleepers;
+            for (int k = 0; k < sleepers; k++)
+                TrackMesh.Sleeper(mesh, At((k + 0.5f) * spacing), color, surface);
         }
 
         if (tint == null && segment.BufferStop) AddBufferStop(mesh, path);

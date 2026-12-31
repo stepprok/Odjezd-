@@ -27,12 +27,19 @@ public class MeshBuilder
 {
     private readonly Dictionary<Surface, List<SceneVertex>> _parts = new();
 
+    private MeshBuilder? _detail;
+
     public IReadOnlyDictionary<Surface, List<SceneVertex>> Parts => _parts;
+
+    // drobnosti, které se kreslí jen zblízka
+    public MeshBuilder Detail => _detail ??= new MeshBuilder();
+    public bool HasDetail => _detail != null;
 
     public MeshBuilder Append(MeshBuilder other)
     {
         foreach (var (surface, vertices) in other._parts)
             PartOf(surface).AddRange(vertices);
+        if (other._detail != null) Detail.Append(other._detail);
         return this;
     }
 
@@ -95,6 +102,11 @@ public class MeshBuilder
         var bitangent = Vector3.Cross(normal, tangent);
         foreach (var p in new[] { a, b, c }) Add(surface, p, normal, tangent, bitangent, color);
     }
+
+    // Čtyřúhelník s danou normálou; tangent určuje směr textury.
+    public void AddFace(Surface surface, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+                        Vector3 normal, Vector3 tangent, Color color) =>
+        AddQuad(surface, a, b, c, d, normal, tangent, Vector3.Cross(normal, tangent), color);
 
     // Vrchol terénu s vlastní normálou.
     public void AddTerrain(Vector3 p, Vector3 normal, Color color) =>
