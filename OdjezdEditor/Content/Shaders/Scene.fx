@@ -10,6 +10,9 @@ float Puddles;        // kaluže s odrazem (jen zem)
 float ClipOn;         // 1 při kreslení odrazu
 float ClipHeight;
 float ReflectionOn;
+float3 HeadPos;       // čelní reflektor vlaku
+float3 HeadDir;
+float HeadOn;
 
 texture2D AlbedoMap;
 sampler2D AlbedoSampler = sampler_state
@@ -143,6 +146,12 @@ float4 LitPS(VsOut i) : COLOR0
     float back = pow(saturate(dot(V, -L)), 4.0);
     color += albedo * float3(1.5, 1.7, 0.5) * SunColor * Translucency
              * (back * 0.9 + wrapped * 0.18) * (0.35 + 0.65 * shadow);
+
+    float3 toPoint = i.World - HeadPos;
+    float range = length(toPoint) + 0.001;
+    float cone = smoothstep(0.86, 0.98, dot(toPoint / range, HeadDir));
+    float facing = saturate(dot(N, -toPoint / range) * 0.5 + 0.5);
+    color += albedo * float3(1.0, 0.92, 0.75) * cone * facing * HeadOn * 6.0 / (1 + range * range * 0.003);
 
     color = lerp(color, albedo * 2.2, Emissive);
 

@@ -88,6 +88,14 @@ public class MeshBuilder
             }
     }
 
+    public void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Color color, Surface surface)
+    {
+        var normal = Vector3.Normalize(Vector3.Cross(b - a, c - a));
+        var tangent = Vector3.Normalize(b - a);
+        var bitangent = Vector3.Cross(normal, tangent);
+        foreach (var p in new[] { a, b, c }) Add(surface, p, normal, tangent, bitangent, color);
+    }
+
     // Vrchol terénu s vlastní normálou.
     public void AddTerrain(Vector3 p, Vector3 normal, Color color) =>
         Add(Surface.Ground, p, normal, Vector3.Right, Vector3.Backward, color);

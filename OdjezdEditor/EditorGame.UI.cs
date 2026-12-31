@@ -27,17 +27,19 @@ public partial class EditorGame
     private int ScreenWidth => GraphicsDevice.PresentationParameters.BackBufferWidth;
     private int ScreenHeight => GraphicsDevice.PresentationParameters.BackBufferHeight;
 
-    protected override Rectangle SceneArea => _route != null
+    protected override Rectangle SceneArea => _route != null || _screen != MenuScreen.None
         ? new(0, 0, ScreenWidth, ScreenHeight)
         : new(LeftWidth, MenuHeight, Math.Max(1, ScreenWidth - LeftWidth - RightWidth),
               Math.Max(1, ScreenHeight - MenuHeight - BottomHeight));
 
     protected override void Draw(GameTime gameTime)
     {
+        DrawTrainPreview(gameTime);   // do textury, ještě před scénou
         base.Draw(gameTime);
 
         _ui.BeginFrame(gameTime);
         if (_route != null) { DrawDriveHud(); _ui.EndFrame(); return; }
+        if (_screen != MenuScreen.None) { DrawGameMenu(); _ui.EndFrame(); return; }
         MenuHeight = (int)ImGui.GetFrameHeight();
         DrawMenu();
         DrawToolbar();

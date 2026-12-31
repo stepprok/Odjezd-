@@ -22,7 +22,7 @@ public static class TestScene
 
         // terén a zkušební budova
         _terrains = map.AllTiles().ToDictionary(t => t, t => Terrain.Build(map, t));
-        foreach (var t in _terrains.Values) AddTerrain(mesh, t);
+        foreach (var t in _terrains.Values) AddTerrain(mesh, t, map.Scenery ? 2 : 1);
         AddUpright(mesh, new Vector3(-8, 1.9f, 0), 5, 4, 10, Color.BurlyWood, Surface.Plaster);
         AddUpright(mesh, new Vector3(-8, 4.2f, 0), 6, 0.6f, 11, new Color(176, 62, 48), Surface.Roof);
         AddUpright(mesh, new Vector3(ChimneyTop.X, 5.0f, ChimneyTop.Z), 0.7f, 1.6f, 0.7f, new Color(150, 80, 62), Surface.Plaster);
@@ -44,6 +44,7 @@ public static class TestScene
         if (map.RandomTrees) AddTrees(mesh, map);
         NatureMesh.Add(mesh, map);
         StructureMesh.Add(mesh, map);
+        if (map.Scenery) Scenery.Add(mesh, map);
         return mesh;
     }
 
@@ -207,12 +208,12 @@ public static class TestScene
                     new Color(255, 190, 40), Surface.Glow);
     }
 
-    private static void AddTerrain(MeshBuilder mesh, Terrain terrain)
+    private static void AddTerrain(MeshBuilder mesh, Terrain terrain, int step)
     {
         var color = new Color(106, 128, 62);
-        for (int z = 0; z < Terrain.Cells; z++)
-            for (int x = 0; x < Terrain.Cells; x++)
-                foreach (var (cx, cz) in new[] { (x, z), (x + 1, z), (x + 1, z + 1), (x, z), (x + 1, z + 1), (x, z + 1) })
+        for (int z = 0; z < Terrain.Cells; z += step)
+            for (int x = 0; x < Terrain.Cells; x += step)
+                foreach (var (cx, cz) in new[] { (x, z), (x + step, z), (x + step, z + step), (x, z), (x + step, z + step), (x, z + step) })
                     mesh.AddTerrain(terrain.Vertex(cx, cz), terrain.Normal(cx, cz), color);
     }
 

@@ -14,7 +14,7 @@ public class SceneRenderer
     private readonly GraphicsDevice _device;
     private readonly Effect _scene, _post;
     private readonly Dictionary<Surface, Material> _materials = new();
-    private readonly List<(Surface Surface, VertexBuffer Buffer)> _meshes = new();
+    private readonly List<(Surface Surface, VertexBuffer Buffer, float X)> _meshes = new();
     private readonly Texture2D _noise;
     private readonly ParticleSystem _particles = new();
     private readonly RenderTarget2D _shadow;
@@ -40,6 +40,14 @@ public class SceneRenderer
 
     // jedoucí vlak: kreslí se každý snímek, mimo statickou scénu
     public (Texture2D Texture, SceneVertex[] Vertices)[]? Vehicle;
+    // postavy (barva je ve vrcholech) a svítící části vlaku
+    public SceneVertex[]? Actors;
+    public (Texture2D Texture, SceneVertex[] Vertices)[]? Glowing;
+    public Vector3 HeadPosition, HeadDirection = Vector3.Forward;
+    public bool HeadlightOn;
+    public bool Culling;
+    private float _focusX;
+    private Texture2D? _white;
 
     public SceneRenderer(GraphicsDevice device, ContentManager content)
     {
@@ -54,14 +62,20 @@ public class SceneRenderer
 
     public void SetScene(MeshBuilder mesh)
     {
-        foreach (var (_, buffer) in _meshes) buffer.Dispose();
+        foreach (var (_, buffer, _) in _meshes) buffer.Dispose();
         _meshes.Clear();
         foreach (var (surface, vertices) in mesh.Parts)
         {
             if (vertices.Count == 0) continue;
-            var buffer = new VertexBuffer(_device, SceneVertex.Declaration, vertices.Count, BufferUsage.WriteOnly);
-            buffer.SetData(vertices.ToArray());
-            _meshes.Add((surface, buffer));
+            // po kusech 300 m, podle středu trojúhelníku
+            foreach (var chunk in Enumerable.Range(0, vertices.Count / 3)
+                         .GroupBy(t => (int)MathF.Floor(vertices[t * 3].Position.X / 300)))
+            {
+                var part = chunk.SelectMany(t => new[] { vertices[t * 3], vertices[t * 3 + 1], vertices[t * 3 + 2] }).ToArray();
+                var buffer = new VertexBuffer(_device, SceneVertex.Declaration, part.Length, BufferUsage.WriteOnly);
+                buffer.SetData(part);
+                _meshes.Add((surface, buffer, chunk.Key * 300 + 150));
+            }
         }
     }
 
@@ -93,8 +107,12 @@ public class SceneRenderer
             Set(effect, "ShadowTexel", 1f / ShadowSize);
             Set(effect, "ShadowsOn", settings.Shadows ? 1f : 0f);
             Set(effect, "NoiseMap", _noise);
+            Set(effect, "HeadPos", HeadPosition);
+            Set(effect, "HeadDir", HeadDirection);
+            Set(effect, "HeadOn", HeadlightOn ? 1f : 0f);
         }
 
+        _focusX = camera.Target.X;
         DrawShadows();
 
         var mirror = Matrix.CreateReflection(new Plane(Vector3.Up, -WaterHeight));
@@ -152,9 +170,9 @@ public class SceneRenderer
         _device.RasterizerState = RasterizerState.CullNone;
         _scene.CurrentTechnique = _scene.Techniques["Shadows"];
 
-        foreach (var (surface, buffer) in _meshes)
+        foreach (var (surface, buffer, x) in _meshes)
         {
-            if (surface is Surface.Ground or Surface.Glow) continue;
+            if (surface is Surface.Ground or Surface.Glow || Culling && MathF.Abs(x - _focusX) > 450) continue;
             DrawBuffer(buffer);
         }
         DrawVehicle(true);
@@ -184,9 +202,9 @@ public class SceneRenderer
         // při kreslení odrazu se jeho textura nesmí číst
         Set(_scene, "ReflectionMap", mirrored ? _noise : _reflection!);
 
-        foreach (var (surface, buffer) in _meshes)
+        foreach (var (surface, buffer, x) in _meshes)
         {
-            if (mirrored && surface == Surface.Ground) continue;
+            if (mirrored && surface == Surface.Ground || Culling && MathF.Abs(x - _focusX) > 1100) continue;
             var material = _materials[surface];
             Set(_scene, "AlbedoMap", material.Albedo);
             Set(_scene, "NormalMap", material.Normal);
@@ -210,16 +228,21 @@ public class SceneRenderer
 
     private void DrawVehicle(bool shadows)
     {
-        if (Vehicle == null) return;
-        foreach (var (texture, vertices) in Vehicle)
+        var parts = new List<(Texture2D Texture, SceneVertex[] Vertices, float Glow)>();
+        if (Vehicle != null) parts.AddRange(Vehicle.Select(p => (p.Texture, p.Vertices, 0f)));
+        if (Actors is { Length: > 0 }) parts.Add((_white ??= Solid(Color.White), Actors, 0f));
+        if (Glowing != null && !shadows) parts.AddRange(Glowing.Select(p => (p.Texture, p.Vertices, 1f)));
+
+        foreach (var (texture, vertices, glow) in parts)
         {
+            if (vertices.Length == 0) continue;
             if (!shadows)
             {
                 Set(_scene, "AlbedoMap", texture);
                 Set(_scene, "NormalMap", _flatNormal ??= Solid(new Color(128, 128, 255)));
                 Set(_scene, "OrmMap", _flatOrm ??= Solid(new Color(255, 90, 0)));
                 Set(_scene, "Translucency", 0f);
-                Set(_scene, "Emissive", 0f);
+                Set(_scene, "Emissive", glow);
                 Set(_scene, "Puddles", 0f);
             }
             foreach (var pass in _scene.CurrentTechnique.Passes)

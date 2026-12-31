@@ -38,6 +38,15 @@ public class ImGuiRenderer
 
     public static ImFontPtr TitleFont { get; private set; }
     private int _previousWheel;
+    public static ImFontPtr BigFont { get; private set; }
+    private readonly Dictionary<IntPtr, Texture2D> _images = new();
+
+    // zpřístupní texturu pro ImGui.Image
+    public IntPtr Bind(IntPtr id, Texture2D texture)
+    {
+        _images[id] = texture;
+        return id;
+    }
 
     public ImGuiRenderer(Game game)
     {
@@ -61,6 +70,9 @@ public class ImGuiRenderer
         const string boldPath = @"C:\Windows\Fonts\seguisb.ttf";
         TitleFont = File.Exists(boldPath)
             ? io.Fonts.AddFontFromFileTTF(boldPath, 20f, default(ImFontConfigPtr), _ranges.AddrOfPinnedObject())
+            : io.Fonts.Fonts[0];
+        BigFont = File.Exists(boldPath)
+            ? io.Fonts.AddFontFromFileTTF(boldPath, 56f, default(ImFontConfigPtr), _ranges.AddrOfPinnedObject())
             : io.Fonts.Fonts[0];
 
         io.Fonts.GetTexDataAsRGBA32(out IntPtr pixels, out int width, out int height, out int bytes);
@@ -137,6 +149,7 @@ public class ImGuiRenderer
                 if (cmd.ElemCount == 0 || scissor.Width <= 0 || scissor.Height <= 0) continue;
 
                 _device.ScissorRectangle = scissor;
+                _effect.Texture = _images.TryGetValue(cmd.TextureId, out var image) ? image : _font;
                 foreach (var pass in _effect.CurrentTechnique.Passes)
                 {
                     pass.Apply();

@@ -37,6 +37,8 @@ public class TrackMap
     public List<River> Rivers { get; set; } = new();
     public List<Structure> Structures { get; set; } = new();
     public List<Scenario> Scenarios { get; set; } = new();
+    public bool Scenery { get; set; }   // bohatá okolní krajina
+    public List<TrackPoint> Crossings { get; set; } = new();   // přejezdy
     public bool RandomTrees { get; set; } = true;
     public float TerrainSlope { get; set; } = 0.66f;   // sklon svahů pod tratí
 }

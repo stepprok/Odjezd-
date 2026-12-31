@@ -84,7 +84,8 @@ public class Route
                 for (int m = 0; m < lines.Count; m++)
                 {
                     if (m == l) continue;
-                    for (int n = 0; n < lines[m].Length; n++)
+                    int skip = end ? 1 : Math.Max(1, lines[m].Length - 1);
+                    for (int n = 0; n < lines[m].Length; n += skip)
                     {
                         var (q, e) = lines[m][n];
                         float dot = Vector3.Dot(d * sign, e);

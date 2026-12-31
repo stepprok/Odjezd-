@@ -12,6 +12,7 @@ public class TrainModel
     private readonly List<Part> _parts = new();
     private readonly Texture2D[] _textures;
     private readonly Texture2D _inside;
+    public Texture2D Inside => _inside;   // vnitřek za dveřmi, při rozsvícení svítí
 
     public TrainModel(GraphicsDevice device)
     {
@@ -30,6 +31,48 @@ public class TrainModel
             _parts.Add(new Part(center, half, texture, data));
         }
     }
+
+    // světla přesně tam, kde jsou namalovaná v textuře (změřeno z modelu)
+    public SceneVertex[] Lamps(Route route, float front)
+    {
+        var result = new List<SceneVertex>();
+        foreach (var (end, x, color) in new[] { (1f, 0.62f, new Color(255, 250, 225)), (-1f, 0.41f, new Color(255, 25, 15)) })
+        {
+            var part = _parts.First(p => p.Texture == 0 && MathF.Abs(p.Center - end * 10.827f) < 0.1f);
+            float middle = front - Length / 2 + part.Center;
+            var a = route.At(middle - part.Half * 0.7f);
+            var b = route.At(middle + part.Half * 0.7f);
+            var f = Vector3.Normalize(b - a);
+            var r = Vector3.Normalize(Vector3.Cross(f, Vector3.Up));
+            var u = Vector3.Cross(r, f);
+            var origin = (a + b) / 2 + u * 0.28f;
+            foreach (int side in new[] { -1, 1 })
+            {
+                var normal = Vector3.Normalize(-r * (side * 0.05f) + u * 0.08f + f * end);
+                var across = Vector3.Normalize(Vector3.Cross(normal, u));
+                var up = Vector3.Cross(across, normal);
+                var center = origin - r * (side * x) + u * 1.54f + f * (end * 18.92f - part.Center) + normal * 0.025f;
+                SceneVertex V(Vector3 p) => new() { Position = p, Normal = normal, Tangent = across, Bitangent = up, Color = color };
+                Vector3 Rim(int i) => center + (across * MathF.Cos(i * MathHelper.TwoPi / 12) + up * MathF.Sin(i * MathHelper.TwoPi / 12)) * 0.075f;
+                for (int i = 0; i < 12; i++) result.AddRange(new[] { V(center), V(Rim(i)), V(Rim(i + 1)) });
+            }
+        }
+        return result.ToArray();
+    }
+
+    // model ve vlastních souřadnicích (pro náhled v menu)
+    public IEnumerable<(Texture2D Texture, VertexPositionNormalTexture[] Vertices)> Preview() => _parts.Select(part =>
+    {
+        var d = part.Data;
+        var vertices = new VertexPositionNormalTexture[d.Length / 8];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            int k = i * 8;
+            vertices[i] = new(new Vector3(d[k], d[k + 1], d[k + 2]), new Vector3(d[k + 3], d[k + 4], d[k + 5]),
+                              new Vector2(d[k + 6], d[k + 7]));
+        }
+        return (_textures[part.Texture], vertices);
+    });
 
     // front = vzdálenost čela vlaku na trase
     // open: 0 = zavřeno, 1 = otevřeno; side: -1 vlevo, 1 vpravo, 0 obě strany

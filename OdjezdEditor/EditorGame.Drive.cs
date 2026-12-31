@@ -1,6 +1,7 @@
 ﻿using ImGuiNET;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using RailwayShared.Data;
 using RailwayShared.Geometry;
 using RailwayShared.Rendering;
 using NVec2 = System.Numerics.Vector2;
@@ -22,9 +23,10 @@ public partial class EditorGame
     private Route? _route;            // není null = právě se jede
     private TrainModel? _train;
     private OrbitCamera? _editorCamera;
-    private float _front, _speed, _clock, _score, _doors, _over;
-    private int _lever, _next, _view;
-    private bool _served, _finished;
+    private float _front, _speed, _clock, _score, _doorOpen, _over, _lever, _force;
+    private int _next, _view;
+    private bool _served, _finished, _doorsWanted, _lights, _leverLock;
+    private Vector3 _cameraOffset;
     private string _message = "";
     private float _orbitYaw, _orbitPitch, _orbitDistance;
     private int _doorSide;
@@ -42,18 +44,21 @@ public partial class EditorGame
         catch (Exception ex) { _status = _scenarioError = "Model vlaku: " + ex.Message; return; }
 
         _scenarioError = "";
+        _screen = MenuScreen.None;
         _tool = Tool.Select;
         _selected = _segment = -1;
         RebuildScene();
         _route = route;
         _front = route.Stops[0];
         _speed = _over = 0;
-        _lever = -2;
+        _lever = -0.5f;
+        _force = 0;
+        _doorsWanted = _lights = _leverLock = false;
         _next = 0;
         _score = 1000;
         _served = true;
         _finished = false;
-        _doors = 0;
+        _doorOpen = 0;
         _clock = Seconds(scenario.Stops[0].Departure) - 30;
         _message = "Připrav se na odjezd";
         _editorCamera = Camera;
@@ -62,16 +67,26 @@ public partial class EditorGame
         _doorSide = 0;
         _orbitYaw = 1.2f; _orbitPitch = 0.25f; _orbitDistance = 35;
         _driveMouse = Mouse.GetState();
+        SpawnPassengers();
+        StartWorld();
+        Renderer.Culling = true;
+        StartSounds();
         UpdateDrive(0);
     }
 
     private void StopDrive()
     {
         _route = null;
+        StopSounds();
         Renderer.Vehicle = null;
+        Renderer.Actors = null;
+        Renderer.Glowing = null;
+        Renderer.HeadlightOn = false;
         Camera = _editorCamera!;
         _tool = Tool.Scenarios;
+        if (_fromMenu) _screen = MenuScreen.Scenarios;
         RebuildScene();
+        if (_fromMenu) Camera = _menuCamera;
     }
 
     private void UpdateDrive(float dt)
@@ -80,19 +95,36 @@ public partial class EditorGame
         if (WasPressed(Keys.Escape)) { StopDrive(); return; }
         var stops = Map.Scenarios[_scenario].Stops;
 
+        var keys = Keyboard.GetState();
+        if (WasPressed(Keys.C)) _view = (_view + 1) % 4;
+        if (WasPressed(Keys.L)) _lights = !_lights;
+        if (WasPressed(Keys.E)) ToggleDoors(stops.Count);
+        // dveře se otevírají a zavírají 1,5 s
+        _doorOpen = Math.Clamp(_doorOpen + (_doorsWanted ? dt : -dt) / 1.5f, 0, 1);
+        UpdatePassengers(dt);
+        UpdateSounds(dt);
+
         if (!_finished)
         {
             _clock += dt;
-            if (WasPressed(Keys.W) || WasPressed(Keys.Up)) _lever = Math.Min(4, _lever + 1);
-            if (WasPressed(Keys.S) || WasPressed(Keys.Down)) _lever = Math.Max(-4, _lever - 1);
-            if (WasPressed(Keys.Space)) _lever = -4;
-            if (WasPressed(Keys.C)) _view = (_view + 1) % 4;
-            _doors = MathF.Max(0, _doors - dt);
+            // držením W/S se páka plynule posouvá, na nule se zarazí
+            int push = (keys.IsKeyDown(Keys.W) || keys.IsKeyDown(Keys.Up) ? 1 : 0)
+                     - (keys.IsKeyDown(Keys.S) || keys.IsKeyDown(Keys.Down) ? 1 : 0);
+            if (push == 0) _leverLock = false;
+            else if (!_leverLock)
+            {
+                float moved = Math.Clamp(_lever + push * 0.9f * dt, -1, 1);
+                if (_lever * moved < 0) { moved = 0; _leverLock = true; }
+                _lever = moved;
+            }
+            if (WasPressed(Keys.X)) _lever = 0;
+            if (keys.IsKeyDown(Keys.Space)) _lever = -1;
 
             int i = _route.IndexAt(_front);
             float grade = (_route.At(_front).Y - _route.At(_front - 10).Y) / 10;
-            float force = _lever > 0 ? _lever * 0.23f * (1 - _speed / 45) : _lever * 0.25f;
-            if (_doors > 0) force = -1;
+            float target = _lever > 0 ? _lever * 0.92f * (1 - _speed / 45) : _lever;
+            _force = MathHelper.Lerp(_force, target, 1 - MathF.Exp(-3 * dt));   // náběh motoru a brzd
+            float force = _doorOpen > 0 || _doorsWanted ? -1 : _force;
             float drag = _speed > 0 ? 0.01f + _speed * 0.0008f : 0;
             _speed = MathF.Max(0, _speed + (force - drag - 9.81f * grade) * dt);
             _front = MathF.Min(_front + _speed * dt, _route.Length);
@@ -115,16 +147,6 @@ public partial class EditorGame
             else if (MathF.Abs(to) < 15 && _speed < 0.05f)
             {
                 _message = "Stojíš. E = otevřít dveře";
-                if (WasPressed(Keys.E))
-                {
-                    float late = MathF.Max(0, _clock - Seconds(stops[_next].Arrival));
-                    _score -= MathF.Abs(to) * 2 + MathF.Min(late, 200) * 0.5f;
-                    _doors = 8;
-                    _doorSide = PlatformSide(stops[_next].Station);
-                    _served = true;
-                    _message = $"Přesnost {MathF.Abs(to):0.0} m, zpoždění {late:0} s";
-                    if (_next == stops.Count - 1) _finished = true;
-                }
             }
             else if (to < -15)
             {
@@ -134,8 +156,9 @@ public partial class EditorGame
             }
         }
 
-        float open = _doors > 0 ? Math.Clamp(MathF.Min(8 - _doors, _doors) / 1.2f, 0, 1) : 0;
-        Renderer.Vehicle = _train!.Build(_route, _front, open, _doorSide);
+        var vehicle = _train!.Build(_route, _front, _doorOpen, _doorSide);
+        Renderer.Vehicle = vehicle.Concat(OtherVehicles()).ToArray();
+        ApplyLights(vehicle);
 
         var head = _route.At(_front);
         var back = _route.At(_front - TrainModel.Length);
@@ -159,21 +182,55 @@ public partial class EditorGame
         var orbit = f * MathF.Cos(_orbitYaw) * MathF.Cos(_orbitPitch) + side * MathF.Sin(_orbitYaw) * MathF.Cos(_orbitPitch)
                     + Vector3.Up * MathF.Sin(_orbitPitch);
 
-        (camera.Eye, camera.Look) = _view switch
+        var (eye, look) = _view switch
         {
             0 => (center - f * 38 + Vector3.Up * 11 + side * 9, center + f * 8 + Vector3.Up * 2),
             1 => (head + f * 0.6f + Vector3.Up * 3f, _route.At(_front + 25) + Vector3.Up * 2.2f),
             3 => (center + Vector3.Up * 2 + orbit * _orbitDistance, center + Vector3.Up * 2),
             _ => (center + side * 28 + Vector3.Up * 6, center + Vector3.Up * 2)
         };
+        // plynulý přechod mezi vnějšími pohledy
+        var offset = eye - center;
+        _cameraOffset = dt <= 0 || _view is 1 or 3 ? offset : Vector3.Lerp(_cameraOffset, offset, 1 - MathF.Exp(-5 * dt));
+        camera.Eye = _view == 1 ? eye : center + _cameraOffset;
+        camera.Look = look;
+    }
+
+    private void ToggleDoors(int stopCount)
+    {
+        var stops = Map.Scenarios[_scenario].Stops;
+        if (_doorsWanted)
+        {
+            if (DoorwayBusy) { _message = "Počkej, ještě nastupují a vystupují"; return; }
+            _doorsWanted = false;
+            Beep();
+            int left = Waiting(_next);
+            _message = _served && left > 0 ? $"Na nástupišti zůstalo lidí: {left}" : "Dveře se zavírají";
+            return;
+        }
+        if (_speed > 0.05f) { _message = "Nejdřív zastav"; return; }
+
+        float to = _route!.Stops[_next] - _front;
+        if (!_served && MathF.Abs(to) < 15)
+        {
+            float late = MathF.Max(0, _clock - Seconds(stops[_next].Arrival));
+            _score -= MathF.Abs(to) * 2 + MathF.Min(late, 200) * 0.5f;
+            _served = true;
+            _message = $"Přesnost {MathF.Abs(to):0.0} m, zpoždění {late:0} s";
+            if (_next == stopCount - 1) _finished = true;
+        }
+        else _message = "Dveře otevřené. E = zavřít";
+        _doorSide = PlatformAt(stops[_next].Station, _front).Side;
+        _doorsWanted = true;
+        Beep();
     }
 
     // strana, na které má stanice u vlaku nástupiště (0 = neznámá, otevřou se obě)
-    private int PlatformSide(string name)
+    private (int Side, float Height) PlatformAt(string name, float front)
     {
-        var center = _route!.At(_front - TrainModel.Length / 2);
-        var right = Vector3.Cross(Vector3.Normalize(_route.At(_front) - _route.At(_front - 8)), Vector3.Up);
-        float best = 8;
+        var center = _route!.At(front - TrainModel.Length / 2);
+        var right = Vector3.Cross(Vector3.Normalize(_route.At(front) - _route.At(front - 8)), Vector3.Up);
+        float best = 8, height = 0;
         int side = 0;
         foreach (var platform in Map.Stations.Where(s => s.Name == name).SelectMany(s => s.Platforms))
         {
@@ -183,10 +240,14 @@ public partial class EditorGame
                 var (at, dir) = path.At(s);
                 var spot = at + Vector3.Cross(dir, Vector3.Up) * (platform.Side * 2.5f);
                 float distance = Vector3.Distance(spot, center);
-                if (distance < best) { best = distance; side = Vector3.Dot(spot - center, right) < 0 ? -1 : 1; }
+                if (distance >= best) continue;
+                best = distance;
+                side = Vector3.Dot(spot - center, right) < 0 ? -1 : 1;
+                // stejné výšky jako ve StationMesh
+                height = platform.Kind switch { PlatformKind.Peron => 0.25f, PlatformKind.Drevene => 0.55f, _ => 0.75f };
             }
         }
-        return side;
+        return (side, height);
     }
 
     private void DrawDriveHud()
@@ -224,27 +285,32 @@ public partial class EditorGame
         ImGui.SameLine(0, 30);
         ImGui.BeginGroup();
         ImGui.Text($"Limit {limit:0} km/h");
-        ImGui.Text(_lever > 0 ? $"Výkon {_lever}/4" : _lever < 0 ? $"Brzda {-_lever}/4" : "Výběh");
+        ImGui.Text(_lever > 0.005f ? $"Výkon {_lever * 100:0} %" : _lever < -0.005f ? $"Brzda {-_lever * 100:0} %" : "Výběh");
         ImGui.Text(_served && _next < stops.Count - 1
-            ? (_doors > 0 ? "Nástup cestujících..." : _clock >= Seconds(stops[_next].Departure) ? "ODJEZD!" : "Čekej na čas odjezdu")
+            ? (_doorsWanted ? (DoorwayBusy ? "Nástup cestujících..." : "Hotovo, zavři dveře (E)") : _clock >= Seconds(stops[_next].Departure) ? "ODJEZD!" : "Čekej na čas odjezdu")
             : $"{stops[_next].Station}: {MathF.Max(0, _route.Stops[_next] - _front):0} m");
         ImGui.EndGroup();
-        ImGui.ProgressBar((_lever + 4) / 8f, new NVec2(360, 8), "");
+        ImGui.TextColored(UiTheme.Green, $"Ve vlaku: {_aboard} cestujících (sedadel 110)");
+        ImGui.ProgressBar((_lever + 1) / 2, new NVec2(360, 8), "");
+        float remaining = _route.Stops[_next] - _front;
+        if (!_served && remaining > 0 && remaining < _speed * _speed / 1.2f + 40 && _speed > 3)
+            ImGui.TextColored(new NVec4(1, 0.75f, 0.2f, 1), "Začni brzdit!");
         ImGui.TextColored(UiTheme.Blue, _message);
-        ImGui.TextDisabled("W/S páka | Space brzda | E dveře | C kamera | pravé tl. + kolečko volná kamera | Esc konec");
+        ImGui.TextDisabled("Drž W/S páka | X výběh | Space brzda | E dveře | L světla | H/J houkačka | C kamera | Esc konec");
         ImGui.TextDisabled("Model: Kartoffelphantom, CC BY 3.0, upraveno");
         ImGui.End();
 
-        if (!_finished) return;
+        if (!_finished || (_doorsWanted && (_doorOpen < 1 || DoorwayBusy))) return;
         ImGui.SetNextWindowPos(new NVec2(ScreenWidth / 2f, ScreenHeight / 2f), ImGuiCond.Always, new NVec2(0.5f, 0.5f));
         ImGui.Begin("##result", flags);
         int stars = _score > 850 ? 3 : _score > 600 ? 2 : _score > 300 ? 1 : 0;
         Big("Jízda dokončena", UiTheme.Accent, 2f);
         Big($"Hvězdy: {stars} / 3", UiTheme.Green, 1.6f);
         ImGui.Text($"Body: {MathF.Max(0, _score):0}    Překročená rychlost: {_over:0} s");
+        ImGui.Text($"Celkem přepraveno cestujících: {_carried}");
         if (ImGui.Button("Jet znovu", new NVec2(140, 36))) { StopDrive(); StartDrive(); }
         ImGui.SameLine();
-        if (_route != null && ImGui.Button("Zpět do editoru", new NVec2(160, 36))) StopDrive();
+        if (_route != null && ImGui.Button(_fromMenu ? "Zpět do menu" : "Zpět do editoru", new NVec2(160, 36))) StopDrive();
         ImGui.End();
     }
 }

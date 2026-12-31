@@ -44,12 +44,14 @@ public partial class EditorGame : RailwayGame
         _ui = new ImGuiRenderer(this);
         base.LoadContent();
         _saved = Snapshot();
+        StartMenu();
     }
 
     protected override MeshBuilder BuildScene()
     {
         // trať a stromy se přepočítají jen po změně mapy, ne při každém pohybu náhledu
         _mapMesh ??= base.BuildScene();
+        if (_screen != MenuScreen.None) return _mapMesh;
         var scene = new MeshBuilder().Append(_mapMesh).Append(BuildPreview());
         AddSelection(scene);
         AddMarkers(scene);
@@ -66,6 +68,7 @@ public partial class EditorGame : RailwayGame
     protected override void HandleInput()
     {
         if (_route != null) { UpdateDrive(ImGui.GetIO().DeltaTime); return; }
+        if (_screen != MenuScreen.None) { UpdateMenu(ImGui.GetIO().DeltaTime); return; }
         var mouse = Mouse.GetState();
         bool clicked = mouse.LeftButton == ButtonState.Pressed && _previousMouse.LeftButton == ButtonState.Released;
         _previousMouse = mouse;
