@@ -11,7 +11,11 @@ namespace OdjezdEditor;
 
 public partial class EditorGame
 {
-    private int _objectMode;                 // 0 stavět, 1 upravit, 2 mazat
+    private int _objectMode;                 // 0 stavět, 1 upravit, 2 mazat, 3 štětec
+    private float _objectRadius = 10, _objectSpacing = 4;
+    private bool _objectRow, _objectPainting;
+    private readonly List<(Vector3 At, float Angle)> _objectStroke = new();
+    private Vector3 _objectLast;
     private string _objectFile = "";
     private string _objectSearch = "";
     private string? _omsiFolder;
@@ -62,8 +66,15 @@ public partial class EditorGame
 
     private void HandleObjects(MouseState mouse, bool clicked)
     {
-        if (_tool != Tool.Objects) { _objectDragging = false; return; }
+        if (_tool != Tool.Objects) { _objectDragging = false; _objectPainting = false; _objectStroke.Clear(); return; }
         bool inside = !ImGui.GetIO().WantCaptureMouse && SceneArea.Contains(mouse.Position);
+
+        if (_objectPainting)
+        {
+            if (mouse.LeftButton != ButtonState.Pressed) FinishObjectStroke();
+            else if (inside && TerrainPoint(mouse.Position) is Vector3 at) PaintObjects(at);
+            return;
+        }
 
         if (_objectDragging)
         {
@@ -83,7 +94,16 @@ public partial class EditorGame
 
         if (!clicked || !inside || TerrainPoint(mouse.Position) is not Vector3 g) return;
 
-        if (_objectMode == 0)
+        if (_objectMode == 3)
+        {
+            if (_objectFile.Length == 0) { _status = "Nejdřív vyber objekt v seznamu"; return; }
+            _objectPainting = true;
+            _objectStroke.Clear();
+            _objectLast = g;
+            if (!_objectRow) Stamp(g);
+            RebuildScene();
+        }
+        else if (_objectMode == 0)
         {
             if (_objectFile.Length == 0) { _status = "Nejdřív vyber objekt v seznamu"; return; }
             _history.Push(Snapshot());
@@ -107,6 +127,65 @@ public partial class EditorGame
     }
 
 
+    private float ObjectAngle() => _objectRandomAngle ? (float)_random.NextDouble() * 360 : _objectAngle;
+
+    private void PaintObjects(Vector3 at)
+    {
+        float moved = Vector2.Distance(new(at.X, at.Z), new(_objectLast.X, _objectLast.Z));
+        if (_objectRow)
+        {
+            // do řady: po stejných rozestupech, natočené podle tahu
+            if (moved < _objectSpacing) return;
+            var dir = Vector3.Normalize(at - _objectLast);
+            float heading = MathHelper.ToDegrees(MathF.Atan2(dir.X, dir.Z));
+            while (moved >= _objectSpacing && _objectStroke.Count < 500)
+            {
+                _objectLast += dir * _objectSpacing;
+                _objectStroke.Add((_objectLast, (_objectAngle + heading + 360) % 360));
+                moved -= _objectSpacing;
+            }
+        }
+        else
+        {
+            if (moved < _objectRadius * 0.7f) return;
+            _objectLast = at;
+            Stamp(at);
+        }
+        RebuildScene();
+    }
+
+    private void Stamp(Vector3 center)
+    {
+        int tries = Math.Clamp((int)(MathF.PI * _objectRadius * _objectRadius / (_objectSpacing * _objectSpacing)) * 2, 1, 300);
+        for (int i = 0; i < tries && _objectStroke.Count < 500; i++)
+        {
+            float a = (float)_random.NextDouble() * MathHelper.TwoPi;
+            float d = MathF.Sqrt((float)_random.NextDouble()) * _objectRadius;
+            var p = center + new Vector3(MathF.Cos(a) * d, 0, MathF.Sin(a) * d);
+            bool Near(float x, float z, float limit) => Vector2.Distance(new(x, z), new(p.X, p.Z)) < limit;
+            if (_objectStroke.Any(o => Near(o.At.X, o.At.Z, _objectSpacing)) ||
+                Map.Objects.Any(o => Near(o.X, o.Z, _objectSpacing))) continue;
+            // štětec nesází do kolejí
+            if (Map.Segments.Any(s => RailwayShared.Geometry.TrackPath.FromSegment(s) is { } path &&
+                    Enumerable.Range(0, (int)(path.Length / 2) + 1).Any(k => path.At(k * 2).Position is var t && Near(t.X, t.Z, 3.5f))))
+                continue;
+            _objectStroke.Add((p, ObjectAngle()));
+        }
+    }
+
+    private void FinishObjectStroke()
+    {
+        _objectPainting = false;
+        if (_objectStroke.Count == 0) { RebuildScene(); return; }
+        _history.Push(Snapshot());
+        foreach (var (at, angle) in _objectStroke)
+            Map.Objects.Add(new PlacedObject(_objectFile, at.X, at.Z, _objectLift, angle, _objectScale));
+        _status = $"Přidáno objektů: {_objectStroke.Count}";
+        _objectStroke.Clear();
+        _objectSelected = -1;
+        Changed();
+    }
+
     private void DeleteObject(int index)
     {
         if (index < 0 || index >= Map.Objects.Count) return;
@@ -120,6 +199,8 @@ public partial class EditorGame
     private void AddObjectMarkers(MeshBuilder mesh)
     {
         if (_tool != Tool.Objects) return;
+        foreach (var (at, _) in _objectStroke)
+            mesh.AddBox(at + Vector3.Up, Vector3.Right, Vector3.Up, Vector3.Forward, 0.4f, 2, 0.4f, Color.LimeGreen, Surface.Glow);
         for (int i = 0; i < Map.Objects.Count; i++)
         {
             var o = Map.Objects[i];
@@ -135,10 +216,10 @@ public partial class EditorGame
         if (_tool != Tool.Objects) return;
         ImGui.SetNextWindowPos(new NVec2(SceneArea.X + 14, SceneArea.Y + 14), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new NVec2(380, Math.Min(620, SceneArea.Height - 28)), ImGuiCond.Always);
-        ImGui.Begin("Objekty (OMSI 2)", ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings);
+        ImGui.Begin("Objekty", ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings);
 
         _omsiFolder ??= OmsiLibrary.Folder;
-        ImGui.Text("Složka s OMSI 2 / objekty");
+        ImGui.Text("Složka s objekty");
         ImGui.PushItemWidth(-1);
         ImGui.InputText("##folder", ref _omsiFolder, 512);
         ImGui.PopItemWidth();
@@ -156,12 +237,19 @@ public partial class EditorGame
 
         ImGui.Separator();
         ImGui.RadioButton("Stavět", ref _objectMode, 0); ImGui.SameLine();
+        ImGui.RadioButton("Štětec", ref _objectMode, 3); ImGui.SameLine();
         ImGui.RadioButton("Upravit / přesunout", ref _objectMode, 1); ImGui.SameLine();
         ImGui.RadioButton("Smazat", ref _objectMode, 2);
 
-        if (_objectMode == 0)
+        if (_objectMode is 0 or 3)
         {
             ImGui.PushItemWidth(180);
+            if (_objectMode == 3)
+            {
+                ImGui.Checkbox("Do řady (ploty, lampy)", ref _objectRow);
+                if (!_objectRow) ImGui.SliderFloat("Velikost štětce", ref _objectRadius, 1, 40, "%.0f m");
+                ImGui.SliderFloat("Rozestup", ref _objectSpacing, 0.5f, 30, "%.1f m");
+            }
             ImGui.SliderFloat("Otočení", ref _objectAngle, 0, 360, "%.0f°");
             ImGui.Checkbox("Náhodné otočení", ref _objectRandomAngle);
             ImGui.SliderFloat("Výška nad zemí", ref _objectLift, -5, 15, "%.1f m");
@@ -181,7 +269,7 @@ public partial class EditorGame
         var files = OmsiLibrary.Files;
         ImGui.BeginChild("##files", new NVec2(0, Math.Max(80, ImGui.GetContentRegionAvail().Y - 90)));
         if (files.Count == 0)
-            ImGui.TextWrapped("Žádné .sco soubory. Zadej cestu ke složce OMSI 2, nebo dej objekty do data/scenery.");
+            ImGui.TextWrapped("Žádné .sco soubory. Zadej cestu ke složce s objekty, nebo dej objekty do data/scenery.");
         int shown = 0;
         foreach (var file in files)
         {

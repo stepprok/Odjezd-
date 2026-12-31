@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace RailwayShared.Rendering;
 
-public enum Surface { Ground, Gravel, Wood, Metal, Plaster, Roof, Leaves, Bark, Glow }
+public enum Surface { Ground, Gravel, Wood, Metal, Plaster, Roof, Leaves, Bark, Glow, Water }
 
 public struct SceneVertex : IVertexType
 {
@@ -70,7 +70,7 @@ public class MeshBuilder
     // Nepravidelný elipsoid (koruny stromů).
     public void AddBlob(Vector3 center, Vector3 size, Color color, Surface surface, int seed)
     {
-        const int rings = 7, sides = 9;
+        const int rings = 5, sides = 7;
         Vector3 Direction(int y, int x)
         {
             float v = MathF.PI * y / rings, a = MathHelper.TwoPi * (x % sides) / sides;
@@ -98,6 +98,8 @@ public class MeshBuilder
                 }
             }
     }
+
+    public void AddVertex(Surface surface, SceneVertex vertex) => PartOf(surface).Add(vertex);
 
     public void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Color color, Surface surface)
     {

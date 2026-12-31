@@ -186,6 +186,60 @@ float4 LitPS(VsOut i) : COLOR0
     return float4(color, i.Clip.w);   // alfa = hloubka pro postprocess
 }
 
+// ---------- voda ----------
+// Color.r = poloha napříč řekou (0 a 1 = břehy), Tangent = směr proudu
+
+float WaveHeight(float2 p)
+{
+    return Noise(p * 0.11 + Time * float2(0.021, 0.008))
+         + Noise(p * 0.29 - Time * float2(0.017, 0.034)) * 0.45
+         + Noise(p * 0.73 + Time * float2(-0.05, 0.043)) * 0.18;
+}
+
+float4 WaterPS(VsOut i) : COLOR0
+{
+    float3 V = normalize(CameraPos - i.World);
+    float across = i.Color.r;
+    float falling = step(abs(i.Normal.y), 0.5) * step(0.5, dot(i.Normal, i.Normal));
+    float2 flow = normalize(i.Tangent.xz + float2(0.0001, 0));
+    float2 p = i.World.xz - flow * Time * 0.9;
+
+    float h = WaveHeight(p);
+    float2 slope = float2(WaveHeight(p + float2(0.6, 0)) - h, WaveHeight(p + float2(0, 0.6)) - h);
+    float3 N = normalize(float3(-slope.x * 0.9, 1, -slope.y * 0.9));
+
+    // hluboko uprostřed, u břehu průzračnější tyrkys
+    float shore = smoothstep(0.55, 1.0, abs(across * 2 - 1));
+    float3 body = lerp(float3(0.008, 0.055, 0.085), float3(0.06, 0.20, 0.17), shore);
+    float shadow = Shadow(i.World, float3(0, 1, 0), saturate(SunDir.y), 0);
+    body *= 0.55 + 0.75 * shadow;
+
+    float3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    float2 screen = i.Clip.xy / i.Clip.w * float2(0.5, -0.5) + 0.5;
+    float3 mirror = tex2Dlod(ReflectionSampler, float4(screen + N.xz * 0.04, 0, 0)).rgb;
+    float3 reflected = lerp(SkyGradient(R), mirror, ReflectionOn);
+    float fresnel = 0.06 + 0.94 * pow(1 - saturate(dot(N, V)), 4);
+    float3 color = lerp(body, reflected, saturate(fresnel + 0.12));
+
+    // třpyt slunce
+    float glint = pow(saturate(dot(N, normalize(SunDir + V))), 350);
+    color += SunColor * glint * shadow * 2.5;
+
+    // pěna u břehů
+    float foam = smoothstep(0.86, 1.0, abs(across * 2 - 1)) * smoothstep(0.55, 0.85, Noise(p * 0.9));
+    color = lerp(color, float3(0.75, 0.82, 0.85), foam);
+
+    // vodopád: padající bílé pruhy
+    float streak = Noise(float2((i.World.x + i.World.z) * 2.2, i.World.y * 0.35 + Time * 2.4));
+    color = lerp(color, lerp(float3(0.10, 0.32, 0.42), float3(1.0, 1.05, 1.1), smoothstep(0.4, 0.75, streak)), falling);
+
+    float dist = length(i.World - CameraPos);
+    float fog = 1 - exp(-max(dist - 90, 0) * 0.0012);
+    color = lerp(color, SkyGradient(normalize(float3(-V.x, 0.03, -V.z))), fog);
+    return float4(color, i.Clip.w);
+}
+
 // ---------- stínová mapa ----------
 
 struct ShadowOut
@@ -294,6 +348,7 @@ float4 ContactPS(PartOut i) : COLOR0
 
 technique Contact  { pass P0 { VertexShader = compile vs_3_0 PartVS();   PixelShader = compile ps_3_0 ContactPS(); } }
 technique Lit      { pass P0 { VertexShader = compile vs_3_0 LitVS();    PixelShader = compile ps_3_0 LitPS(); } }
+technique Water    { pass P0 { VertexShader = compile vs_3_0 LitVS();    PixelShader = compile ps_3_0 WaterPS(); } }
 technique Shadows  { pass P0 { VertexShader = compile vs_3_0 ShadowVS(); PixelShader = compile ps_3_0 ShadowPS(); } }
 technique ShadowsCutout { pass P0 { VertexShader = compile vs_3_0 CutVS(); PixelShader = compile ps_3_0 CutPS(); } }
 technique Skybox   { pass P0 { VertexShader = compile vs_3_0 SkyVS();    PixelShader = compile ps_3_0 SkyPS(); } }

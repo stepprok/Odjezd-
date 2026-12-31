@@ -6,8 +6,10 @@ namespace RailwayShared.Geometry;
 public static class SignalLogic
 {
     // true = mezi signálem a dalším signálem (nebo koncem koleje) stojí vlak
-    public static bool IsOccupied(TrackMap map, Signal signal)
+    // stav všech signálů najednou; koleje se rozloží jen jednou
+    public static bool[] Occupied(TrackMap map)
     {
+        if (map.Signals.Count == 0) return Array.Empty<bool>();
         var lines = new List<List<(Vector3 P, Vector3 D)>>();
         foreach (var segment in map.Segments)
             if (TrackPath.FromSegment(segment) is TrackPath path)
@@ -16,11 +18,27 @@ public static class SignalLogic
                 lines.Add(Enumerable.Range(0, n + 1).Select(i => path.At(path.Length * i / n)).ToList());
             }
 
+        // mřížka 1 x 1 m, ať se sousední body nehledají přes celou mapu
+        var grid = new Dictionary<(int, int), List<(int Line, int Index)>>();
+        for (int l = 0; l < lines.Count; l++)
+            for (int i = 0; i < lines[l].Count; i++)
+            {
+                var key = ((int)MathF.Floor(lines[l][i].P.X), (int)MathF.Floor(lines[l][i].P.Z));
+                if (!grid.TryGetValue(key, out var list)) grid[key] = list = new();
+                list.Add((l, i));
+            }
+
         var trains = new List<Vector3>();
         foreach (var t in map.Trains)
             for (int o = -5; o <= 5; o++)
                 trains.Add(TrackPath.ToVector(t.Position) + new Vector3(t.DirX, 0, t.DirZ) * o);
 
+        return map.Signals.Select(signal => IsOccupied(map, signal, lines, grid, trains)).ToArray();
+    }
+
+    private static bool IsOccupied(TrackMap map, Signal signal, List<List<(Vector3 P, Vector3 D)>> lines,
+                                   Dictionary<(int, int), List<(int Line, int Index)>> grid, List<Vector3> trains)
+    {
         var start = TrackPath.ToVector(signal.Position);
         var heading = new Vector3(signal.DirX, 0, signal.DirZ);
         var queue = new Queue<(int Line, int Index, int Sign)>();
@@ -29,14 +47,19 @@ public static class SignalLogic
         // přidá všechny koleje, na které se z bodu dá pokračovat daným směrem
         void Join(Vector3 at, Vector3 dir, bool fromEnd)
         {
-            for (int l = 0; l < lines.Count; l++)
-                for (int i = 0; i < lines[l].Count; i++)
+            int x = (int)MathF.Floor(at.X), z = (int)MathF.Floor(at.Z);
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
                 {
-                    var (p, d) = lines[l][i];
-                    bool isEnd = i == 0 || i == lines[l].Count - 1;
-                    float dot = Vector3.Dot(d, dir);
-                    if ((fromEnd || isEnd) && Vector3.DistanceSquared(p, at) < 0.36f && MathF.Abs(dot) > 0.9f)
-                        queue.Enqueue((l, i, dot > 0 ? 1 : -1));
+                    if (!grid.TryGetValue((x + dx, z + dz), out var list)) continue;
+                    foreach (var (l, i) in list)
+                    {
+                        var (p, d) = lines[l][i];
+                        bool isEnd = i == 0 || i == lines[l].Count - 1;
+                        float dot = Vector3.Dot(d, dir);
+                        if ((fromEnd || isEnd) && Vector3.DistanceSquared(p, at) < 0.36f && MathF.Abs(dot) > 0.9f)
+                            queue.Enqueue((l, i, dot > 0 ? 1 : -1));
+                    }
                 }
         }
 

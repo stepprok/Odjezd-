@@ -69,7 +69,9 @@ public abstract class RailwayGame : Game
         }
     }
 
-    protected void RebuildScene() => _renderer.SetScene(BuildScene());
+    protected void RebuildScene() => _renderer.SetScene(BuildScene(), BuildOverlay());
+
+    protected virtual MeshBuilder? BuildOverlay() => null;
 
     protected virtual MeshBuilder BuildScene() => TestScene.Create(Map);
 

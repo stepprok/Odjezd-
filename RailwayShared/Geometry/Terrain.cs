@@ -42,6 +42,9 @@ public class Terrain
         var terrain = new Terrain { _ox = tile.X * Size, _oz = tile.Z * Size };
         float slope = MathHelper.Clamp(map.TerrainSlope, 0.2f, 1f);
 
+        // vzorky daleko od tilu na něj nemají vliv
+        samples.RemoveAll(p => MathF.Abs(p.X - terrain._ox) > Size / 2 + 60 || MathF.Abs(p.Z - terrain._oz) > Size / 2 + 60);
+
         // násypy
         foreach (var p in samples)
         {

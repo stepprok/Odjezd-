@@ -8,7 +8,8 @@ public static class SignalMesh
 {
     public static void Add(MeshBuilder mesh, TrackMap map)
     {
-        foreach (var signal in map.Signals) AddSignal(mesh, signal, SignalLogic.IsOccupied(map, signal));
+        var occupied = SignalLogic.Occupied(map);
+        for (int i = 0; i < map.Signals.Count; i++) AddSignal(mesh, map.Signals[i], occupied[i]);
 
         foreach (var train in map.Trains)
         {

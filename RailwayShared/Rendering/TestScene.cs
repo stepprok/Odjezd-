@@ -16,13 +16,37 @@ public static class TestScene
     public static float HeightAt(float x, float z) =>
         _terrains.TryGetValue(Terrain.TileAt(x, z), out var t) ? t.HeightAt(x, z) : Terrain.Ground;
 
+    private static int _terrainKey;
+    private static MeshBuilder? _terrainMesh;
+
+    // terén se přepočítá jen po změně kolejí nebo tilů
+    private static MeshBuilder TerrainMesh(TrackMap map)
+    {
+        var hash = new HashCode();
+        hash.Add(map.TerrainSlope);
+        hash.Add(map.Scenery);
+        foreach (var p in map.Points) hash.Add(p);
+        foreach (var s in map.Segments) { hash.Add(s.Start); hash.Add(s.End); hash.Add(s.DirX); hash.Add(s.DirZ); }
+        foreach (var t in map.AllTiles()) hash.Add(t);
+        int key = hash.ToHashCode();
+        if (_terrainMesh != null && key == _terrainKey) return _terrainMesh;
+
+        var tiles = map.AllTiles().ToArray();
+        var built = new Terrain[tiles.Length];
+        Parallel.For(0, tiles.Length, i => built[i] = Terrain.Build(map, tiles[i]));
+        _terrains = Enumerable.Range(0, tiles.Length).ToDictionary(i => tiles[i], i => built[i]);
+        _terrainKey = key;
+        _terrainMesh = new MeshBuilder();
+        foreach (var t in built) AddTerrain(_terrainMesh, t, 2);
+        return _terrainMesh;
+    }
+
     public static MeshBuilder Create(TrackMap map)
     {
         var mesh = new MeshBuilder();
 
         // terén a zkušební budova
-        _terrains = map.AllTiles().ToDictionary(t => t, t => Terrain.Build(map, t));
-        foreach (var t in _terrains.Values) AddTerrain(mesh, t, map.Scenery ? 2 : 1);
+        mesh.Append(TerrainMesh(map));
         AddUpright(mesh, new Vector3(-8, 1.9f, 0), 5, 4, 10, Color.BurlyWood, Surface.Plaster);
         AddUpright(mesh, new Vector3(-8, 4.2f, 0), 6, 0.6f, 11, new Color(176, 62, 48), Surface.Roof);
         AddUpright(mesh, new Vector3(ChimneyTop.X, 5.0f, ChimneyTop.Z), 0.7f, 1.6f, 0.7f, new Color(150, 80, 62), Surface.Plaster);
@@ -214,10 +238,27 @@ public static class TestScene
     private static void AddTerrain(MeshBuilder mesh, Terrain terrain, int step)
     {
         var color = new Color(106, 128, 62);
-        for (int z = 0; z < Terrain.Cells; z += step)
-            for (int x = 0; x < Terrain.Cells; x += step)
-                foreach (var (cx, cz) in new[] { (x, z), (x + step, z), (x + step, z + step), (x, z), (x + step, z + step), (x, z + step) })
-                    mesh.AddTerrain(terrain.Vertex(cx, cz), terrain.Normal(cx, cz), color);
+        const int Block = 16;
+        void Quad(int x, int z, int size)
+        {
+            foreach (var (cx, cz) in new[] { (x, z), (x + size, z), (x + size, z + size), (x, z), (x + size, z + size), (x, z + size) })
+                mesh.AddTerrain(terrain.Vertex(cx, cz), terrain.Normal(cx, cz), color);
+        }
+
+        for (int bz = 0; bz < Terrain.Cells; bz += Block)
+            for (int bx = 0; bx < Terrain.Cells; bx += Block)
+            {
+                // úplně rovný blok stačí jako jediný čtverec
+                float level = terrain.Vertex(bx, bz).Y;
+                bool flat = true;
+                for (int z = bz; z <= bz + Block && flat; z++)
+                    for (int x = bx; x <= bx + Block && flat; x++)
+                        flat = terrain.Vertex(x, z).Y == level;
+                if (flat) { Quad(bx, bz, Block); continue; }
+                for (int z = bz; z < bz + Block; z += step)
+                    for (int x = bx; x < bx + Block; x += step)
+                        Quad(x, z, step);
+            }
     }
 
     private static void AddTrack(MeshBuilder mesh, Vector3 start, Vector3 end)

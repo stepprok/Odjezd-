@@ -17,6 +17,8 @@ public class SceneRenderer
     private readonly Dictionary<Surface, Material> _materials = new();
     private record Chunk(Surface Surface, VertexBuffer Buffer, BoundingBox Box, bool Detail);
     private readonly List<Chunk> _chunks = new();
+    private readonly List<Chunk> _overlay = new();   // náhledy a značky editoru
+    private MeshBuilder? _last;
     private readonly Texture2D _noise;
     private readonly ObjectLayer _objects;
     private readonly ParticleSystem _particles = new();
@@ -61,23 +63,35 @@ public class SceneRenderer
         _noise = ProceduralTextures.CreateNoise(device);
         _objects = new ObjectLayer(device);
         foreach (var surface in Enum.GetValues<Surface>())
-            _materials[surface] = ProceduralTextures.Create(device, surface);
+            _materials[surface] = ProceduralTextures.Create(device, surface == Surface.Water ? Surface.Glow : surface);
         _shadow = new RenderTarget2D(device, ShadowSize * 2, ShadowSize, false, SurfaceFormat.Single, DepthFormat.Depth24);
     }
 
-    public void SetScene(MeshBuilder mesh)
+    public void SetScene(MeshBuilder mesh, MeshBuilder? overlay = null)
     {
-        foreach (var chunk in _chunks) chunk.Buffer.Dispose();
-        _chunks.Clear();
         _objects.Update(mesh.Objects);
-        AddChunks(mesh, false);
-        if (mesh.HasDetail) AddChunks(mesh.Detail, true);
+        // statická mapa se do grafické karty nahrává jen po skutečné změně
+        if (!ReferenceEquals(mesh, _last))
+        {
+            _last = mesh;
+            Upload(_chunks, mesh);
+        }
+        Upload(_overlay, overlay);
+    }
+
+    private void Upload(List<Chunk> target, MeshBuilder? mesh)
+    {
+        foreach (var chunk in target) chunk.Buffer.Dispose();
+        target.Clear();
+        if (mesh == null) return;
+        AddChunks(target, mesh, false);
+        if (mesh.HasDetail) AddChunks(target, mesh.Detail, true);
         // stejné materiály po sobě, ať se textury nepřepínají zbytečně
-        _chunks.Sort((a, b) => a.Surface.CompareTo(b.Surface));
+        target.Sort((a, b) => a.Surface.CompareTo(b.Surface));
     }
 
     // po čtvercích 200 x 200 m podle prvního vrcholu trojúhelníku
-    private void AddChunks(MeshBuilder mesh, bool detail)
+    private void AddChunks(List<Chunk> target, MeshBuilder mesh, bool detail)
     {
         foreach (var (surface, vertices) in mesh.Parts)
         {
@@ -94,7 +108,7 @@ public class SceneRenderer
                 var buffer = new VertexBuffer(_device, SceneVertex.Declaration, part.Length, BufferUsage.WriteOnly);
                 buffer.SetData(part);
                 var box = BoundingBox.CreateFromPoints(part.Select(v => v.Position));
-                _chunks.Add(new Chunk(surface, buffer, box, detail));
+                target.Add(new Chunk(surface, buffer, box, detail));
             }
         }
     }
@@ -217,9 +231,9 @@ public class SceneRenderer
             _device.Viewport = new Viewport(offset, 0, ShadowSize, ShadowSize);
             Set(_scene, "LightViewProj", matrix);
             var frustum = new BoundingFrustum(matrix);
-            foreach (var chunk in _chunks)
+            foreach (var chunk in _chunks.Concat(_overlay))
             {
-                if (chunk.Surface is Surface.Ground or Surface.Glow) continue;
+                if (chunk.Surface is Surface.Ground or Surface.Glow or Surface.Water) continue;
                 if (chunk.Detail && (!isNear || DistanceTo(chunk.Box, eye) > DetailDistance)) continue;
                 if (frustum.Intersects(chunk.Box)) DrawBuffer(chunk.Buffer);
             }
@@ -255,15 +269,18 @@ public class SceneRenderer
 
         var frustum = new BoundingFrustum(viewProj);
         Surface? bound = null;
-        foreach (var chunk in _chunks)
+        foreach (var chunk in _chunks.Concat(_overlay))
         {
             var surface = chunk.Surface;
-            if (mirrored && (surface == Surface.Ground || chunk.Detail) || !frustum.Intersects(chunk.Box)) continue;
+            // odraz v kalužích je vidět jen zblízka
+            if (mirrored && DistanceTo(chunk.Box, eye) > 200) continue;
+            if (mirrored && (surface is Surface.Ground or Surface.Water || chunk.Detail) || !frustum.Intersects(chunk.Box)) continue;
             if (chunk.Detail && DistanceTo(chunk.Box, eye) > DetailDistance) continue;
-            if (Culling && DistanceTo(chunk.Box, eye) > 1300) continue;
+            if (DistanceTo(chunk.Box, eye) > 1300) continue;
             if (bound != surface)
             {
                 bound = surface;
+                _scene.CurrentTechnique = _scene.Techniques[surface == Surface.Water ? "Water" : "Lit"];
                 var material = _materials[surface];
                 Set(_scene, "AlbedoMap", material.Albedo);
                 Set(_scene, "NormalMap", material.Normal);
@@ -285,6 +302,7 @@ public class SceneRenderer
             }
             DrawBuffer(chunk.Buffer);
         }
+        _scene.CurrentTechnique = _scene.Techniques["Lit"];
         DrawObjects(frustum, eye, false);
         DrawVehicle(false);
     }
@@ -399,7 +417,7 @@ public class SceneRenderer
         _reflection?.Dispose();
         _effects?.Dispose();
         _color = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HdrBlendable,
-                                    DepthFormat.Depth24, 4, RenderTargetUsage.DiscardContents);
+                                    DepthFormat.Depth24, 2, RenderTargetUsage.DiscardContents);
         _reflection = new RenderTarget2D(_device, Math.Max(1, width / 2), Math.Max(1, height / 2), false,
                                          SurfaceFormat.HdrBlendable, DepthFormat.Depth24);
         _effects = new RenderTarget2D(_device, Math.Max(1, width / 2), Math.Max(1, height / 2), false,

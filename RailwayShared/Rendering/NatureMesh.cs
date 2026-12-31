@@ -6,26 +6,76 @@ namespace RailwayShared.Rendering;
 
 public static class NatureMesh
 {
-    private static readonly Color Water = new(45, 115, 175);
+    private static readonly Color Water = new(128, 0, 0);   // pro shader: střed toku
 
     public static void Add(MeshBuilder mesh, TrackMap map)
     {
-        foreach (var river in map.Rivers)
-            for (int i = 0; i + 1 < river.Points.Count; i++)
-            {
-                var a = TrackPath.ToVector(river.Points[i]);
-                var b = TrackPath.ToVector(river.Points[i + 1]);
-                var f = Vector3.Normalize(b - a);
-                var r = Vector3.Cross(f, Vector3.Up);
-                var mid = (a + b) / 2;
-                float length = Vector3.Distance(a, b) + river.Width * 0.4f, wave = i % 3 * 0.002f;
-                mesh.AddBox(mid + Vector3.Up * (-0.1f + wave), r, Vector3.Up, f, river.Width + 1.4f, 0.04f, length,
-                            new Color(170, 150, 110), Surface.Gravel);
-                mesh.AddBox(mid + Vector3.Up * (-0.06f + wave), r, Vector3.Up, f, river.Width, 0.04f, length,
-                            Water, Surface.Metal);
-            }
+        foreach (var river in map.Rivers) AddRiver(mesh, river);
 
-        foreach (var plant in map.Plants) AddPlant(mesh, plant);
+        // drobná vegetace se kreslí jen zblízka
+        foreach (var plant in map.Plants) AddPlant(plant.Type <= PlantType.Ker ? mesh.Detail : mesh, plant);
+    }
+
+    // hladké koryto: body tahu proložené křivkou (Catmull-Rom)
+    private static void AddRiver(MeshBuilder mesh, River river)
+    {
+        var p = river.Points.Select(TrackPath.ToVector).ToList();
+        if (p.Count < 2) return;
+        var line = new List<Vector3>();
+        for (int i = 0; i + 1 < p.Count; i++)
+        {
+            Vector3 a = p[Math.Max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.Min(p.Count - 1, i + 2)];
+            int steps = Math.Max(2, (int)(Vector3.Distance(b, c) / 2));
+            for (int k = 0; k < steps; k++) line.Add(Vector3.CatmullRom(a, b, c, d, (float)k / steps));
+        }
+        line.Add(p[^1]);
+
+        var random = new Random(line.Count);
+        Vector3 Flow(int i) => Vector3.Normalize(line[Math.Min(i + 1, line.Count - 1)] - line[Math.Max(i - 1, 0)]);
+        // šířka se lehce mění, ať břehy nejsou jako podle pravítka
+        float Half(int i) => river.Width / 2 * (1 + 0.12f * MathF.Sin(i * 0.23f) + 0.07f * MathF.Sin(i * 0.61f));
+
+        void Strip(Surface surface, int i, float from, float to, float y, Color left, Color right)
+        {
+            SceneVertex V(int n, float side, Color color)
+            {
+                var flow = Flow(n);
+                var across = Vector3.Cross(flow, Vector3.Up);
+                var at = line[n] + across * (Half(n) * MathF.Sign(side) + side - MathF.Sign(side));
+                at.Y = y;
+                return new SceneVertex
+                {
+                    Position = at, Normal = Vector3.Up, Tangent = flow, Bitangent = across,
+                    Uv = new Vector2(at.X, at.Z) / 2.2f, Color = color
+                };
+            }
+            var a = V(i, from, left); var b = V(i, to, right); var c = V(i + 1, to, right); var d = V(i + 1, from, left);
+            foreach (var v in new[] { a, b, c, a, c, d }) mesh.AddVertex(surface, v);
+        }
+
+        var sand = new Color(178, 160, 118);
+        var grass = new Color(110, 125, 65);
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            // side: ±1 = hrana vody, větší číslo = o tolik metrů minus 1 dál na břeh
+            Strip(Surface.Water, i, -1, 1, -0.055f, new Color(0, 0, 0), new Color(255, 0, 0));
+            Strip(Surface.Gravel, i, -2.4f, -0.999f, -0.075f, grass, sand);
+            Strip(Surface.Gravel, i, 0.999f, 2.4f, -0.075f, sand, grass);
+
+            if (i % 3 != 0) continue;
+            var side = Vector3.Cross(Flow(i), Vector3.Up) * (random.Next(2) == 0 ? -1 : 1);
+            var shore = line[i] + side * (Half(i) + 0.3f + (float)random.NextDouble() * 0.8f);
+            if (random.Next(3) == 0)
+                mesh.Detail.AddBlob(shore, new Vector3(0.5f, 0.3f, 0.45f), new Color(135, 132, 125), Surface.Plaster, i);
+            else
+                for (int k = 0; k < 6; k++)   // rákos
+                {
+                    var at = shore + new Vector3((float)random.NextDouble() - 0.5f, 0, (float)random.NextDouble() - 0.5f);
+                    float h = 0.6f + (float)random.NextDouble() * 0.7f;
+                    mesh.Detail.AddBox(at + Vector3.Up * h / 2, Vector3.Right, Vector3.Up, Vector3.Forward,
+                                       0.05f, h, 0.05f, new Color(105, 140, 55), Surface.Leaves);
+                }
+        }
     }
 
     private static void AddPlant(MeshBuilder mesh, Plant p)
@@ -79,8 +129,8 @@ public static class NatureMesh
             case PlantType.Vodopad:
                 for (int i = -1; i <= 1; i++)
                     Blob(new(i * 2.2f, 2, -1), new(1.8f, 3, 1.5f), stone, Surface.Plaster);
-                Box(new(0, 2.4f, 0.8f), 1.6f, 4.8f, 0.15f, Water, Surface.Metal);
-                Box(new(0, 0.03f, 2.4f), 4, 0.06f, 3, Water, Surface.Metal);
+                Box(new(0, 2.4f, 0.8f), 1.6f, 4.8f, 0.15f, Water, Surface.Water);
+                Box(new(0, 0.03f, 2.4f), 4, 0.06f, 3, Water, Surface.Water);
                 for (int i = 0; i < 6; i++)
                     Blob(new(Next(-1, 1), 0.15f, Next(0.9f, 1.6f)), new(0.35f, 0.25f, 0.35f), Color.White, Surface.Plaster);
                 break;

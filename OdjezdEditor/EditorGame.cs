@@ -51,8 +51,13 @@ public partial class EditorGame : RailwayGame
     {
         // trať a stromy se přepočítají jen po změně mapy, ne při každém pohybu náhledu
         _mapMesh ??= base.BuildScene();
-        if (_screen != MenuScreen.None) return _mapMesh;
-        var scene = new MeshBuilder().Append(_mapMesh).Append(BuildPreview());
+        return _mapMesh;
+    }
+
+    protected override MeshBuilder? BuildOverlay()
+    {
+        if (_screen != MenuScreen.None) return null;
+        var scene = new MeshBuilder().Append(BuildPreview());
         AddSelection(scene);
         AddMarkers(scene);
         AddStationMarkers(scene);
