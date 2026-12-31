@@ -73,8 +73,10 @@ public partial class EditorGame : RailwayGame
 
     protected override void HandleInput()
     {
-        if (_route != null) { UpdateDrive(ImGui.GetIO().DeltaTime); return; }
-        if (_screen != MenuScreen.None) { UpdateMenu(ImGui.GetIO().DeltaTime); return; }
+        float dt = ImGui.GetIO().DeltaTime;
+        if (_loading) { UpdateLoading(dt); return; }
+        if (_route != null) { UpdateDrive(dt); return; }
+        if (_screen != MenuScreen.None) { UpdateMenu(dt); return; }
         var mouse = Mouse.GetState();
         bool clicked = mouse.LeftButton == ButtonState.Pressed && _previousMouse.LeftButton == ButtonState.Released;
         _previousMouse = mouse;
@@ -188,20 +190,7 @@ public partial class EditorGame : RailwayGame
         _status = "Nový projekt";
     }
 
-    private void Open(string path)
-    {
-        var previous = MapPath;
-        MapPath = path;
-        if (!LoadMap())
-        {
-            MapPath = previous;
-            _status = "Soubor se nepodařilo otevřít";
-            return;
-        }
-        _unnamed = false;
-        ResetState();
-        _status = $"Otevřeno: {Path.GetFileName(path)}";
-    }
+    private void Open(string path) => OpenWithLoading(path);
 
     private bool Save()
     {

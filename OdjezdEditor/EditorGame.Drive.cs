@@ -28,6 +28,9 @@ public partial class EditorGame
     private bool _served, _finished, _doorsWanted, _lights, _leverLock;
     private Vector3 _cameraOffset;
     private string _message = "";
+    private SignalAspect _signalAspect = SignalAspect.Green;
+    private float _signalDistance = -1;
+    private bool _spad;   // projetí návěsti Stůj
     private float _orbitYaw, _orbitPitch, _orbitDistance;
     private int _doorSide;
     private MouseState _driveMouse;
@@ -67,6 +70,9 @@ public partial class EditorGame
         _doorOpen = 0;
         _clock = Seconds(scenario.Stops[0].Departure) - 30;
         _message = "Připrav se na odjezd";
+        _signalAspect = SignalAspect.Green;
+        _signalDistance = -1;
+        _spad = false;
         _editorCamera = Camera;
         Camera = new TrainCamera();
         _view = 0;
@@ -138,6 +144,8 @@ public partial class EditorGame
 
             float limit = _route.Speeds[i];
             if (_speed * 3.6f > limit + 5) { _over += dt; _score -= 5 * dt; }
+
+            UpdateSignalState(dt);
 
             float to = _route.Stops[_next] - _front;
             if (_served)
@@ -298,6 +306,17 @@ public partial class EditorGame
         ImGui.SameLine(0, 30);
         ImGui.BeginGroup();
         ImGui.Text($"Limit {limit:0} km/h");
+        if (_signalDistance >= 0)
+        {
+            var (label, col) = _signalAspect switch
+            {
+                SignalAspect.Red => ("STŮJ", new NVec4(1f, 0.25f, 0.2f, 1)),
+                SignalAspect.Yellow => ("VÝSTRAHA", new NVec4(1f, 0.85f, 0.15f, 1)),
+                _ => ("VOLNO", UiTheme.Green)
+            };
+            ImGui.TextColored(col, $"Návěst: {label}  ({_signalDistance:0} m)");
+        }
+        else ImGui.TextDisabled("Návěst: —");
         ImGui.Text(_lever > 0.005f ? $"Výkon {_lever * 100:0} %" : _lever < -0.005f ? $"Brzda {-_lever * 100:0} %" : "Výběh");
         ImGui.Text(_served && _next < stops.Count - 1
             ? (_doorsWanted ? (DoorwayBusy ? "Nástup cestujících..." : "Hotovo, zavři dveře (E)") : _clock >= Seconds(stops[_next].Departure) ? "ODJEZD!" : "Čekej na čas odjezdu")
@@ -320,10 +339,57 @@ public partial class EditorGame
         Big("Jízda dokončena", UiTheme.Accent, 2f);
         Big($"Hvězdy: {stars} / 3", UiTheme.Green, 1.6f);
         ImGui.Text($"Body: {MathF.Max(0, _score):0}    Překročená rychlost: {_over:0} s");
+        if (_spad) ImGui.TextColored(new NVec4(1, 0.3f, 0.25f, 1), "Projel jsi návěst Stůj!");
         ImGui.Text($"Celkem přepraveno cestujících: {_carried}");
-        if (ImGui.Button("Jet znovu", new NVec2(140, 36))) { StopDrive(); StartDrive(); }
+        if (ImGui.Button("Jet znovu", new NVec2(140, 36))) { StopDrive(); StartDriveWithLoading(); }
         ImGui.SameLine();
         if (_route != null && ImGui.Button(_fromMenu ? "Zpět do menu" : "Zpět do editoru", new NVec2(160, 36))) StopDrive();
         ImGui.End();
     }
+
+    private void UpdateSignalState(float dt)
+    {
+        if (_route == null) return;
+        var head = _route.At(_front);
+        var behind = _route.At(MathF.Max(0, _front - 8));
+        var forward = head - behind;
+        forward.Y = 0;
+        if (forward.LengthSquared() < 0.01f) forward = Vector3.UnitX;
+        else forward = Vector3.Normalize(forward);
+
+        var bodies = _others
+            .Select(o => (Head: o.Route.At(o.Front), Tail: o.Route.At(MathF.Max(0, o.Front - TrainModel.UnitLength))))
+            .Append((Head: head, Tail: _route.At(MathF.Max(0, _front - _consist!.Length))))
+            .ToList();
+        var occupied = SignalLogic.OccupiedBy(Map, bodies);
+
+        var next = SignalLogic.NextSignal(Map, head, forward);
+        if (next == null)
+        {
+            _signalDistance = -1;
+            _signalAspect = SignalAspect.Green;
+            return;
+        }
+
+        var (signal, distance, index) = next.Value;
+        var aspect = SignalLogic.Aspect(Map, index, occupied);
+        if (_signalDistance >= 0 && distance > _signalDistance + 15 && _signalAspect == SignalAspect.Red && _speed > 0.5f)
+        {
+            if (!_spad)
+            {
+                _spad = true;
+                _score -= 400;
+                _message = "PROJETÍ NÁVĚSTI STŮJ!";
+                _sounds?.HornShort.Play(0.8f, -0.3f, 0);
+            }
+        }
+        _signalDistance = distance;
+        _signalAspect = aspect;
+
+        if (aspect == SignalAspect.Red && distance < 250 && _speed > 2)
+            _message = distance < 80 ? "STŮJ – zastav!" : "Červená návěst – brzni!";
+        else if (aspect == SignalAspect.Yellow && distance < 400 && _speed > 8)
+            _message = "Výstraha – další je Stůj";
+    }
+
 }

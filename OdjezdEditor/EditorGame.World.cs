@@ -93,21 +93,39 @@ public partial class EditorGame
             AddCrossing(mesh, glow, crossing, closed, dt);
         }
 
-        // semafor: červená, když je za ním vlak, jinak zelená
-        foreach (var signal in Map.Signals)
+        // návěstidla: aspect podle obsazenosti úseku (SignalLogic)
+        var occupied = SignalLogic.OccupiedBy(Map, trains.Select(t => (t.Head, t.Tail)));
+        for (int si = 0; si < Map.Signals.Count; si++)
         {
+            var signal = Map.Signals[si];
             var at = TrackPath.ToVector(signal.Position);
             if (Vector3.Distance(at, head) > 700) continue;
             var f = new Vector3(signal.DirX, 0, signal.DirZ);
             var r = Vector3.Cross(f, Vector3.Up);
-            bool red = trains.Any(t => Vector3.Dot(t.Head - at, f) is > 0 and < 400 && MathF.Abs(t.Head.Z - at.Z) < 6);
-            float mast = signal.Type switch { SignalType.Stozarovy => 4f, SignalType.Nizky => 2f, _ => 0.3f };
-            for (int i = 1; i <= 2; i++)
+            var aspect = SignalLogic.Aspect(Map, si, occupied);
+            float mast = signal.Type switch { SignalType.Stozarovy => 4.2f, SignalType.Nizky => 2.1f, _ => 0.35f };
+            int lamps = (int)(signal.Lamps == 0 ? SignalLamps.Four : signal.Lamps);
+            float headH = 0.28f + lamps * 0.34f;
+            Color[] order = lamps switch
             {
-                bool lit = (i == 2) == red;
-                var color = i == 2 ? Color.Red : Color.Lime;
-                (lit ? glow : mesh).AddBox(at + r * 2.6f - f * 0.2f + Vector3.Up * (mast + 1.55f - i * 0.32f),
-                    r, Vector3.Up, f, 0.26f, 0.26f, 0.06f, lit ? color : color * 0.15f, Surface.Glow);
+                2 => new[] { Color.Lime, Color.Red },
+                3 => new[] { Color.Lime, Color.Red, Color.White },
+                _ => new[] { Color.Yellow, Color.Lime, Color.Red, Color.White }
+            };
+            int litIdx = aspect switch
+            {
+                SignalAspect.Red => Array.IndexOf(order, Color.Red),
+                SignalAspect.Yellow => Array.IndexOf(order, Color.Yellow) is int y && y >= 0 ? y : Array.IndexOf(order, Color.Lime),
+                _ => Array.IndexOf(order, Color.Lime)
+            };
+            if (litIdx < 0) litIdx = 0;
+            for (int i = 0; i < order.Length; i++)
+            {
+                float ly = mast + headH - 0.22f - i * 0.34f;
+                bool lit = i == litIdx;
+                var color = lit ? order[i] : order[i] * 0.12f;
+                (lit ? glow : mesh).AddBox(at + r * 2.6f - f * 0.18f + Vector3.Up * ly,
+                    r, Vector3.Up, f, 0.26f, 0.26f, 0.08f, color, Surface.Glow);
             }
         }
         _worldGlow = glow.Parts.Values.SelectMany(v => v).ToArray();

@@ -90,6 +90,7 @@ public static class NatureMesh
         void Blob(Vector3 at, Vector3 size, Color c, Surface s) =>
             mesh.AddBlob(root + at * k, size * k, c, s, p.Seed % 100);
         var green = new Color((int)Next(75, 120), (int)Next(125, 165), 50);
+        var darkGreen = new Color((int)Next(40, 70), (int)Next(90, 120), 40);
         var stone = new Color(135, 132, 125);
 
         switch (p.Type)
@@ -107,17 +108,32 @@ public static class NatureMesh
                 }
                 break;
             case PlantType.Ker:
-                Blob(new(0, 0.5f, 0), new(0.8f, 0.6f, 0.8f), green, Surface.Leaves);
+                // keř z několika menších blobů – méně „mlhový“
+                Blob(new(0, 0.45f, 0), new(0.7f, 0.5f, 0.7f), green, Surface.Leaves);
+                Blob(new(0.25f, 0.55f, 0.15f), new(0.45f, 0.4f, 0.45f), darkGreen, Surface.Leaves);
+                Blob(new(-0.2f, 0.5f, -0.2f), new(0.4f, 0.35f, 0.4f), green, Surface.Leaves);
                 break;
             case PlantType.Listnac:
-                Box(new(0, 1.4f, 0), 0.35f, 2.8f, 0.35f, new Color(128, 96, 70), Surface.Bark);
-                Blob(new(0, 3.5f, 0), new(1.7f, 1.5f, 1.7f), green, Surface.Leaves);
+                // kmen
+                Box(new(0, 1.5f, 0), 0.32f, 3.0f, 0.32f, new Color(118, 88, 62), Surface.Bark);
+                // pár větví
+                Box(new(0.4f, 2.6f, 0), 0.9f, 0.12f, 0.12f, new Color(110, 80, 55), Surface.Bark);
+                Box(new(-0.35f, 3.1f, 0.2f), 0.7f, 0.1f, 0.1f, new Color(110, 80, 55), Surface.Bark);
+                // koruna z několika překrývajících se blobů (lépe drží tvar i při fogu)
+                Blob(new(0, 3.6f, 0), new(1.5f, 1.3f, 1.5f), green, Surface.Leaves);
+                Blob(new(0.55f, 4.2f, 0.3f), new(1.0f, 0.9f, 1.0f), darkGreen, Surface.Leaves);
+                Blob(new(-0.45f, 4.0f, -0.25f), new(0.95f, 0.85f, 0.95f), green, Surface.Leaves);
+                Blob(new(0.1f, 4.7f, 0), new(0.8f, 0.7f, 0.8f), green, Surface.Leaves);
                 break;
             case PlantType.Jehlican:
-                Box(new(0, 0.8f, 0), 0.3f, 1.6f, 0.3f, new Color(105, 75, 55), Surface.Bark);
-                for (int i = 0; i < 4; i++)
-                    Blob(new(0, 1.6f + i * 0.9f, 0), new(1.5f - i * 0.33f, 0.6f, 1.5f - i * 0.33f),
-                         new Color(45, 95, 55), Surface.Leaves);
+                Box(new(0, 0.9f, 0), 0.28f, 1.8f, 0.28f, new Color(95, 70, 50), Surface.Bark);
+                for (int i = 0; i < 5; i++)
+                {
+                    float y = 1.5f + i * 0.85f;
+                    float r = 1.45f - i * 0.26f;
+                    Blob(new(0, y, 0), new(r, 0.55f, r),
+                         new Color(40 + i * 3, 90 + i * 2, 50), Surface.Leaves);
+                }
                 break;
             case PlantType.Kamen:
                 Blob(new(0, 0.2f, 0), new(Next(0.4f, 0.8f), 0.4f, Next(0.4f, 0.8f)), stone, Surface.Plaster);

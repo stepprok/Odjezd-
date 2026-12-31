@@ -115,23 +115,13 @@ public partial class EditorGame
         _screen = MenuScreen.Maps;
     }
 
-    private void PickMap(string path)
-    {
-        Open(path);
-        if (MapPath != path) return;
-        _pickedScenario = _pickedTrain = -1;
-        _previewRoute = null;
-        _scenarioError = "";
-        _screen = MenuScreen.Scenarios;
-        Window.Title = "Odjezd!";
-    }
+    private void PickMap(string path) => PickMapWithLoading(path);
 
     private void Drive()
     {
         _scenario = _pickedScenario;
         Camera = _freeCamera;
-        StartDrive();
-        if (_route == null) Camera = _menuCamera;
+        StartDriveWithLoading();
     }
 
     private static uint Rgba(float r, float g, float b, float a = 1) =>

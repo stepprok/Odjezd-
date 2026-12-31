@@ -11,6 +11,7 @@ public partial class EditorGame
 {
     private int _signalMode;   // 0 signál, 1 vlak, 2 mazání
     private SignalType _signalType = SignalType.Stozarovy;
+    private SignalLamps _signalLamps = SignalLamps.Four;
 
     private void HandleSignals(MouseState mouse, bool clicked)
     {
@@ -37,7 +38,7 @@ public partial class EditorGame
         {
             // signál stojí na té straně, kam klikneš, a platí pro vlak, který ho má po pravé ruce
             if (Vector3.Dot(hit - at, Vector3.Cross(dir, Vector3.Up)) < 0) dir = -dir;
-            Map.Signals.Add(new Signal(point, dir.X, dir.Z, _signalType));
+            Map.Signals.Add(new Signal(point, dir.X, dir.Z, _signalType, _signalLamps));
         }
         Changed();
     }
@@ -52,10 +53,16 @@ public partial class EditorGame
         ImGui.RadioButton("Smazat", ref _signalMode, 2);
         if (_signalMode == 0)
         {
-            ImGui.SeparatorText("Typ");
+            ImGui.SeparatorText("Výška");
             if (ImGui.RadioButton("Stožárový", _signalType == SignalType.Stozarovy)) _signalType = SignalType.Stozarovy;
             if (ImGui.RadioButton("Nízký", _signalType == SignalType.Nizky)) _signalType = SignalType.Nizky;
             if (ImGui.RadioButton("Trpasličí", _signalType == SignalType.Trpaslici)) _signalType = SignalType.Trpaslici;
+
+            ImGui.SeparatorText("Počet světel");
+            if (ImGui.RadioButton("2 lampy (Z+Č)", _signalLamps == SignalLamps.Two)) _signalLamps = SignalLamps.Two;
+            if (ImGui.RadioButton("3 lampy (Z+Č+B)", _signalLamps == SignalLamps.Three)) _signalLamps = SignalLamps.Three;
+            if (ImGui.RadioButton("4 lampy (Ž+Z+Č+B)", _signalLamps == SignalLamps.Four)) _signalLamps = SignalLamps.Four;
+
             ImGui.TextDisabled("Klikni kousek vedle koleje.");
         }
         ImGui.End();

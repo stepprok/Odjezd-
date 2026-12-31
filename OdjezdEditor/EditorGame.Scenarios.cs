@@ -105,7 +105,7 @@ public partial class EditorGame
                 _scenario = -1;
                 Changed();
             }
-            else if (ImGui.Button("JET!", new NVec2(-1, 40))) StartDrive();
+            else if (ImGui.Button("JET!", new NVec2(-1, 40))) StartDriveWithLoading();
             if (_scenarioError != "") ImGui.TextColored(UiTheme.Accent, _scenarioError);
         }
         ImGui.End();

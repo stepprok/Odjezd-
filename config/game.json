@@ -1,8 +1,8 @@
 {
   "Volume": 0.8,
   "Fullscreen": false,
-  "Shadows": true,
-  "Occlusion": true,
-  "Reflections": true,
-  "Particles": true
+  "Shadows": false,
+  "Occlusion": false,
+  "Reflections": false,
+  "Particles": false
 }

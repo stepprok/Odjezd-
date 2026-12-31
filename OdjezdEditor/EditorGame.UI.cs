@@ -38,6 +38,12 @@ public partial class EditorGame
         base.Draw(gameTime);
 
         _ui.BeginFrame(gameTime);
+        if (_loading)
+        {
+            DrawLoadingScreen();
+            _ui.EndFrame();
+            return;
+        }
         if (_route != null) { DrawDriveHud(); _ui.EndFrame(); return; }
         if (_screen != MenuScreen.None) { DrawGameMenu(); _ui.EndFrame(); return; }
         MenuHeight = (int)ImGui.GetFrameHeight();

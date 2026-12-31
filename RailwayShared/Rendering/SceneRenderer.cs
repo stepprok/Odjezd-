@@ -293,7 +293,7 @@ public class SceneRenderer
                 };
                 Set(_scene, "BumpStrength", bump);
                 Set(_scene, "DetailStrength", detail);
-                Set(_scene, "Translucency", surface == Surface.Leaves ? 1f : 0f);
+                Set(_scene, "Translucency", surface == Surface.Leaves ? 0.28f : 0f);  // dříve 1f dělalo z listí mlhu
                 Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
                 Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
                 Set(_scene, "Variation", surface == Surface.Ground ? 1f : 0f);

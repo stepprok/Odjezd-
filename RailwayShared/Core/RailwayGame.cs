@@ -51,7 +51,7 @@ public abstract class RailwayGame : Game
         LoadMap();
     }
 
-    protected bool LoadMap()
+    protected virtual bool LoadMap()
     {
         try
         {
