@@ -1,4 +1,4 @@
-﻿using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -209,6 +209,14 @@ public class SceneRenderer
             Set(_scene, "AlbedoMap", material.Albedo);
             Set(_scene, "NormalMap", material.Normal);
             Set(_scene, "OrmMap", material.Orm);
+            var (bump, detail) = surface switch
+            {
+                Surface.Ground => (1.5f, 0.9f), Surface.Gravel => (1.6f, 0.4f), Surface.Plaster => (1.3f, 0.3f),
+                Surface.Roof => (1.5f, 0.2f), Surface.Wood => (1.4f, 0.25f), Surface.Bark => (1.7f, 0.4f),
+                Surface.Leaves => (1.4f, 0.6f), Surface.Metal => (1f, 0.1f), _ => (0f, 0f)
+            };
+            Set(_scene, "BumpStrength", bump);
+            Set(_scene, "DetailStrength", detail);
             Set(_scene, "Translucency", surface == Surface.Leaves ? 1f : 0f);
             Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
             Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
@@ -241,6 +249,8 @@ public class SceneRenderer
                 Set(_scene, "AlbedoMap", texture);
                 Set(_scene, "NormalMap", _flatNormal ??= Solid(new Color(128, 128, 255)));
                 Set(_scene, "OrmMap", _flatOrm ??= Solid(new Color(255, 90, 0)));
+                Set(_scene, "BumpStrength", 0f);
+                Set(_scene, "DetailStrength", 0f);
                 Set(_scene, "Translucency", 0f);
                 Set(_scene, "Emissive", glow);
                 Set(_scene, "Puddles", 0f);

@@ -6,6 +6,8 @@ float3 CameraPos;
 
 float Translucency;   // subsurface scattering (listí)
 float Emissive;       // náhled stavby a výběr
+float BumpStrength;   // síla normal mapy
+float DetailStrength; // druhá, hrubší vrstva normal mapy
 float Puddles;        // kaluže s odrazem (jen zem)
 float ClipOn;         // 1 při kreslení odrazu
 float ClipHeight;
@@ -25,7 +27,7 @@ texture2D NormalMap;
 sampler2D NormalSampler = sampler_state
 {
     Texture = <NormalMap>;
-    MinFilter = Linear; MagFilter = Linear; MipFilter = Linear;
+    MinFilter = Anisotropic; MagFilter = Linear; MipFilter = Linear; MaxAnisotropy = 8;
     AddressU = Wrap; AddressV = Wrap;
 };
 texture2D OrmMap;   // R = ambient occlusion, G = roughness, B = metalness
@@ -86,11 +88,21 @@ float4 LitPS(VsOut i) : COLOR0
     float3 albedo = pow(abs(tex2D(AlbedoSampler, i.Uv).rgb * i.Color.rgb), 2.2);
     float3 orm = tex2D(OrmSampler, i.Uv).rgb;
     float3 bump = tex2D(NormalSampler, i.Uv).xyz * 2 - 1;
+    // hrubší vrstva v jiném měřítku a pootočená, rozbije opakování dlaždic
+    float2 detailUv = float2(i.Uv.x * 0.8 - i.Uv.y * 0.6, i.Uv.x * 0.6 + i.Uv.y * 0.8) * 0.23;
+    float2 detail = tex2D(NormalSampler, detailUv).xy * 2 - 1;
+    detail = float2(detail.x * 0.8 + detail.y * 0.6, detail.y * 0.8 - detail.x * 0.6);
+    bump.xy = bump.xy * BumpStrength + detail * DetailStrength;
+    bump = normalize(bump);
 
     float3 V = normalize(CameraPos - i.World);
     float3 geo = normalize(i.Normal);
     geo *= dot(geo, V) < 0 ? -1.0 : 1.0;
-    float3 N = normalize(bump.x * i.Tangent + bump.y * i.Bitangent + bump.z * geo);
+    // tečny srovnáme do roviny povrchu, aby reliéf fungoval i na svazích
+    float3 T = normalize(i.Tangent - geo * dot(geo, i.Tangent));
+    float3 B = i.Bitangent - geo * dot(geo, i.Bitangent);
+    B = normalize(B - T * dot(T, B));
+    float3 N = normalize(bump.x * T + bump.y * B + bump.z * geo);
 
     // velké barevné skvrny, ať se textura viditelně neopakuje
     float macro = Noise(i.World.xz * 0.011);

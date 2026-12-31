@@ -41,7 +41,7 @@ public partial class EditorGame
             trip.Stops.Add(new ScenarioStop { Station = meet.To, Track = meet.ToTrack });
             var route = Route.Build(Map, trip, out _);
             if (route == null) continue;
-            var middle = route.At(route.Stops[0] - TrainModel.Length / 2);
+            var middle = route.At(route.Stops[0] - TrainModel.UnitLength / 2);
             _others.Add(new OtherTrain { Route = route, Name = meet.Name, Meet = middle, Front = route.Stops[0] });
         }
     }
@@ -59,7 +59,7 @@ public partial class EditorGame
 
         foreach (var other in _others.ToList())
         {
-            var mine = _route.At(_front - TrainModel.Length / 2);
+            var mine = _route.At(_front - _consist!.Length / 2);
             // odjede, až zastavíš ve stejné stanici
             if (!other.Leaving && _speed < 0.1f && Vector3.Distance(mine, other.Meet) < 80 && (other.Wait -= dt) <= 0)
             {
@@ -73,8 +73,8 @@ public partial class EditorGame
             if (other.Front > other.Route.Length - 2) _others.Remove(other);
         }
 
-        var trains = _others.Select(o => (Head: o.Route.At(o.Front), Tail: o.Route.At(o.Front - TrainModel.Length), Moving: o.Leaving))
-                            .Append((Head: head, Tail: _route.At(_front - TrainModel.Length), Moving: _speed > 0.3f)).ToList();
+        var trains = _others.Select(o => (Head: o.Route.At(o.Front), Tail: o.Route.At(o.Front - TrainModel.UnitLength), Moving: o.Leaving))
+                            .Append((Head: head, Tail: _route.At(_front - _consist!.Length), Moving: _speed > 0.3f)).ToList();
 
         foreach (var crossing in _crossings)
         {

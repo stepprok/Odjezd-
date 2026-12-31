@@ -35,6 +35,12 @@ public partial class EditorGame
             ("Typ", "Stadler GTW 2/6"), ("Pohon", "dieselelektrický"), ("Výkon", "550 kW"),
             ("Max. rychlost", "120 km/h"), ("Délka", "38,47 m"), ("Hmotnost", "58,7 t"),
             ("Míst k sezení", "110")
+        }),
+        new("754 Brejlovec", "ČD", new[]
+        {
+            ("Typ", "ČKD řada 754"), ("Pohon", "dieselelektrický"), ("Výkon", "1 460 kW"),
+            ("Max. rychlost", "100 km/h"), ("Délka", "cca 16,5 m"), ("Hmotnost", "cca 74 t"),
+            ("Vagóny", "Ampz, B, Bmz")
         })
     };
 
@@ -50,6 +56,7 @@ public partial class EditorGame
     private RenderTarget2D? _previewTarget;
     private BasicEffect? _previewEffect;
     private (Texture2D Texture, VertexPositionNormalTexture[] Vertices)[]? _previewModel;
+    private float _previewLength;
 
     private static string OptionsPath => ProjectPaths.Resolve("config/game.json");
 
@@ -241,7 +248,11 @@ public partial class EditorGame
         {
             var train = TrainChoices[i];
             string mark = i == _pickedTrain ? "> " : "";
-            if (MenuButton($"{mark}{train.Name}  >  nátěr {train.Livery}##train{i}", 300, 44)) _pickedTrain = i;
+            if (MenuButton($"{mark}{train.Name}  >  nátěr {train.Livery}##train{i}", 300, 44))
+            {
+                _pickedTrain = i;
+                _previewModel = null;
+            }
         }
         if (_pickedTrain >= 0)
         {
@@ -257,6 +268,8 @@ public partial class EditorGame
                 ImGui.SameLine(130);   // odsazení se počítá od začátku skupiny
                 ImGui.Text(value);
             }
+            ImGui.Dummy(new NVec2(0, 8));
+            DrawConsistEditor();
             ImGui.Dummy(new NVec2(0, 8));
             if (_previewRoute != null && MenuButton("JET", 250, 52)) Drive();
             ImGui.EndGroup();
@@ -295,7 +308,7 @@ public partial class EditorGame
         var stops = Map.Scenarios[_pickedScenario].Stops;
         for (int i = 0; i < _previewRoute.Stops.Count && i < stops.Count; i++)
         {
-            var point = To(_previewRoute.At(_previewRoute.Stops[i] - TrainModel.Length / 2));
+            var point = To(_previewRoute.At(_previewRoute.Stops[i] - TrainModel.UnitLength / 2));
             draw.AddCircleFilled(point, 6, Rgba(1, 1, 1));
             draw.AddText(point + new NVec2(-20, i % 2 == 0 ? 10 : -28), Rgba(1, 1, 1),
                          $"{stops[i].Station} {stops[i].Departure}");
@@ -341,8 +354,9 @@ public partial class EditorGame
         {
             try
             {
-                _train ??= new TrainModel(GraphicsDevice);
-                _previewModel = _train.Preview().ToArray();
+                var consist = MakeConsist();
+                _previewModel = consist.Preview();
+                _previewLength = consist.Length;
             }
             catch (Exception ex) { _scenarioError = "Model vlaku: " + ex.Message; _pickedTrain = -1; return; }
         }
@@ -352,8 +366,8 @@ public partial class EditorGame
         _previewEffect.EnableDefaultLighting();
         _previewEffect.AmbientLightColor = new Vector3(0.45f);
         _previewEffect.World = Matrix.CreateRotationY((float)time.TotalGameTime.TotalSeconds * 0.6f);
-        _previewEffect.View = Matrix.CreateLookAt(new Vector3(0, 12, 40), new Vector3(0, 1.5f, 0), Vector3.Up);
-        _previewEffect.Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(32), 2, 1, 200);
+        _previewEffect.View = Matrix.CreateLookAt(new Vector3(0, 12, 40) * MathF.Max(0.7f, _previewLength / 40), new Vector3(0, 1.5f, 0), Vector3.Up);
+        _previewEffect.Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(32), 2, 1, 800);
 
         GraphicsDevice.SetRenderTarget(_previewTarget);
         GraphicsDevice.Clear(new Color(8, 10, 14));

@@ -1,4 +1,4 @@
-﻿using ImGuiNET;
+using ImGuiNET;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using RailwayShared.Data;
@@ -38,10 +38,16 @@ public partial class EditorGame
     private void StartDrive()
     {
         var scenario = Map.Scenarios[_scenario];
-        var route = Route.Build(Map, scenario, out var error);
-        if (route == null) { _status = _scenarioError = error; return; }
-        try { _train ??= new TrainModel(GraphicsDevice); }
+        Consist consist;
+        try
+        {
+            _train = Model(VehicleKind.Arriva848);   // protijedoucí vlaky
+            consist = MakeConsist();
+        }
         catch (Exception ex) { _status = _scenarioError = "Model vlaku: " + ex.Message; return; }
+        var route = Route.Build(Map, scenario, out var error, consist.Length);
+        if (route == null) { _status = _scenarioError = error; return; }
+        _consist = consist;
 
         _scenarioError = "";
         _screen = MenuScreen.None;
@@ -65,7 +71,7 @@ public partial class EditorGame
         Camera = new TrainCamera();
         _view = 0;
         _doorSide = 0;
-        _orbitYaw = 1.2f; _orbitPitch = 0.25f; _orbitDistance = 35;
+        _orbitYaw = 1.2f; _orbitPitch = 0.25f; _orbitDistance = MathF.Max(35, consist.Length * 0.7f);
         _driveMouse = Mouse.GetState();
         SpawnPassengers();
         StartWorld();
@@ -122,7 +128,7 @@ public partial class EditorGame
 
             int i = _route.IndexAt(_front);
             float grade = (_route.At(_front).Y - _route.At(_front - 10).Y) / 10;
-            float target = _lever > 0 ? _lever * 0.92f * (1 - _speed / 45) : _lever;
+            float target = _lever > 0 ? _lever * 0.92f * _consist!.Traction * (1 - _speed / 45) : _lever;
             _force = MathHelper.Lerp(_force, target, 1 - MathF.Exp(-3 * dt));   // náběh motoru a brzd
             float force = _doorOpen > 0 || _doorsWanted ? -1 : _force;
             float drag = _speed > 0 ? 0.01f + _speed * 0.0008f : 0;
@@ -156,12 +162,13 @@ public partial class EditorGame
             }
         }
 
-        var vehicle = _train!.Build(_route, _front, _doorOpen, _doorSide);
+        var vehicle = _consist!.Build(_route, _front, _doorOpen, _doorSide);
         Renderer.Vehicle = vehicle.Concat(OtherVehicles()).ToArray();
         ApplyLights(vehicle);
 
         var head = _route.At(_front);
-        var back = _route.At(_front - TrainModel.Length);
+        var back = _route.At(_front - _consist.Length);
+        float far = MathF.Max(1, _consist.Length / 55);   // delší souprava = kamera dál
         var f = Vector3.Normalize(head - _route.At(_front - 8));
         var side = Vector3.Cross(f, Vector3.Up);
         var camera = (TrainCamera)Camera;
@@ -177,17 +184,17 @@ public partial class EditorGame
                 _orbitPitch = Math.Clamp(_orbitPitch + (mouse.Y - _driveMouse.Y) * 0.005f, 0.02f, 1.45f);
             }
         }
-        _orbitDistance = Math.Clamp(_orbitDistance - (mouse.ScrollWheelValue - _driveMouse.ScrollWheelValue) * 0.02f, 6, 150);
+        _orbitDistance = Math.Clamp(_orbitDistance - (mouse.ScrollWheelValue - _driveMouse.ScrollWheelValue) * 0.02f, 6, 260);
         _driveMouse = mouse;
         var orbit = f * MathF.Cos(_orbitYaw) * MathF.Cos(_orbitPitch) + side * MathF.Sin(_orbitYaw) * MathF.Cos(_orbitPitch)
                     + Vector3.Up * MathF.Sin(_orbitPitch);
 
         var (eye, look) = _view switch
         {
-            0 => (center - f * 38 + Vector3.Up * 11 + side * 9, center + f * 8 + Vector3.Up * 2),
+            0 => (center - f * (38 * far) + Vector3.Up * (11 * far) + side * (9 * far), center + f * 8 + Vector3.Up * 2),
             1 => (head + f * 0.6f + Vector3.Up * 3f, _route.At(_front + 25) + Vector3.Up * 2.2f),
             3 => (center + Vector3.Up * 2 + orbit * _orbitDistance, center + Vector3.Up * 2),
-            _ => (center + side * 28 + Vector3.Up * 6, center + Vector3.Up * 2)
+            _ => (center + side * (28 * far) + Vector3.Up * (6 * far), center + Vector3.Up * 2)
         };
         // plynulý přechod mezi vnějšími pohledy
         var offset = eye - center;
@@ -226,11 +233,15 @@ public partial class EditorGame
     }
 
     // strana, na které má stanice u vlaku nástupiště (0 = neznámá, otevřou se obě)
-    private (int Side, float Height) PlatformAt(string name, float front)
+    private (int Side, float Height) PlatformAt(string name, float front) =>
+        PlatformNear(name, front - _consist!.Length / 2, 8);
+
+    // nástupiště u místa s na trase (reach = jak daleko od něj smí být)
+    private (int Side, float Height) PlatformNear(string name, float s0, float reach)
     {
-        var center = _route!.At(front - TrainModel.Length / 2);
-        var right = Vector3.Cross(Vector3.Normalize(_route.At(front) - _route.At(front - 8)), Vector3.Up);
-        float best = 8, height = 0;
+        var center = _route!.At(s0);
+        var right = Vector3.Cross(Vector3.Normalize(_route.At(s0 + 4) - _route.At(s0 - 4)), Vector3.Up);
+        float best = reach, height = 0;
         int side = 0;
         foreach (var platform in Map.Stations.Where(s => s.Name == name).SelectMany(s => s.Platforms))
         {
@@ -290,7 +301,7 @@ public partial class EditorGame
             ? (_doorsWanted ? (DoorwayBusy ? "Nástup cestujících..." : "Hotovo, zavři dveře (E)") : _clock >= Seconds(stops[_next].Departure) ? "ODJEZD!" : "Čekej na čas odjezdu")
             : $"{stops[_next].Station}: {MathF.Max(0, _route.Stops[_next] - _front):0} m");
         ImGui.EndGroup();
-        ImGui.TextColored(UiTheme.Green, $"Ve vlaku: {_aboard} cestujících (sedadel 110)");
+        ImGui.TextColored(UiTheme.Green, $"Ve vlaku: {_aboard} cestujících (sedadel {_consist!.Seats})");
         ImGui.ProgressBar((_lever + 1) / 2, new NVec2(360, 8), "");
         float remaining = _route.Stops[_next] - _front;
         if (!_served && remaining > 0 && remaining < _speed * _speed / 1.2f + 40 && _speed > 3)

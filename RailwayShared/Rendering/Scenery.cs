@@ -31,7 +31,8 @@ public static class Scenery
             float dx = MathF.Max(0, MathF.Max(minX - x, x - maxX)), dz = MathF.Max(0, MathF.Max(-100 - z, z - (x > 7900 && x < 9800 ? 300 : 100)));
             float t = MathHelper.Clamp((MathF.Sqrt(dx * dx + dz * dz) - 60) / 450, 0, 1);
             float wave = MathF.Sin(x * 0.011f) * MathF.Sin(z * 0.013f) + 0.6f * MathF.Sin(x * 0.027f + z * 0.019f);
-            return Terrain.Ground + t * t * (3 - 2 * t) * (90 + wave * 45);
+            float ridge = 1 + 0.45f * MathF.Sin(x * 0.0017f + (z < 0 ? 2.1f : 0)) + 0.2f * MathF.Sin(x * 0.0043f);
+            return Terrain.Ground + t * t * (3 - 2 * t) * (90 + wave * 45) * ridge;
         }
         bool Inside(float x, float z) => x > minX && x < maxX && MathF.Abs(z) < 100;
         float Ground(float x, float z) => Inside(x, z) ? TestScene.HeightAt(x, z) : Height(x, z);
@@ -104,20 +105,70 @@ public static class Scenery
                 Box(at + new Vector3(0, 0, side), 1.1f, 2.2f, 0.1f, new Color(110, 65, 40), Surface.Wood);
             }
         }
-        foreach (var station in map.Stations)
+        void Church(float x, float z)
         {
-            float center = station.Area.Count > 0 ? station.Area.Average(p => p.X) : 0;
-            for (int i = 0; i < 24; i++)
-                House(center - 77 + i % 8 * 22 + Next(-3, 3), 88 + i / 8 * 18 + Next(-3, 3));
-
-            // kostel v každé vesnici
-            var church = new Vector3(center + 115, Ground(center + 115, 105) - 0.2f, 105);
+            var church = new Vector3(x, Ground(x, z) - 0.2f, z);
             Box(church, 16, 8, 9, new Color(245, 238, 220));
             Cone(church + Vector3.Up * 8, 9, 5, 4, new Color(150, 60, 45), Surface.Roof, MathHelper.PiOver4);
             Box(church + Vector3.Right * 10, 6, 19, 6, new Color(245, 238, 220));
             Cone(church + new Vector3(10, 19, 0), 4.6f, 10, 8, new Color(70, 130, 115), Surface.Metal);
             Box(church + new Vector3(10, 28.5f, 0), 0.2f, 2.4f, 0.2f, new Color(255, 210, 60), Surface.Glow);
             Box(church + new Vector3(10, 30, 0), 1.2f, 0.2f, 0.2f, new Color(255, 210, 60), Surface.Glow);
+        }
+        void WaterTower(float x, float z)
+        {
+            var at = new Vector3(x, Ground(x, z) - 0.2f, z);
+            Cone(at, 4, 30, 8, new Color(165, 80, 60), Surface.Plaster);
+            Box(at + Vector3.Up * 17, 7, 6, 7, new Color(190, 100, 70));
+            Cone(at + Vector3.Up * 23, 5.6f, 4, 8, new Color(60, 65, 75), Surface.Metal);
+        }
+        void Barn(float x, float z)
+        {
+            var at = new Vector3(x, Ground(x, z) - 0.2f, z);
+            Box(at, 18, 5, 9, new Color(135, 92, 58), Surface.Wood);
+            Box(at + Vector3.Up * 5, 19, 0.7f, 10, new Color(120, 50, 40), Surface.Roof);
+            Box(at + Vector3.Up * 5.7f, 18, 0.7f, 6, new Color(120, 50, 40), Surface.Roof);
+            Box(at + new Vector3(-12, 0, 0), 4, 9, 4, new Color(190, 188, 180), Surface.Metal);
+            Box(at + new Vector3(0, 0, -4.55f), 4, 3.6f, 0.1f, new Color(80, 50, 35), Surface.Wood);
+        }
+        void Sawmill(float x, float z)
+        {
+            var at = new Vector3(x, Ground(x, z) - 0.2f, z);
+            Box(at, 12, 4, 8, new Color(150, 110, 70), Surface.Wood);
+            Box(at + Vector3.Up * 4, 13, 0.4f, 9, new Color(90, 90, 95), Surface.Metal);
+            Box(at + new Vector3(4, 4, 2), 1, 7, 1, new Color(140, 80, 60));
+            for (int stack = 0; stack < 3; stack++)
+                for (int row = 0; row < 3; row++)
+                    for (int k = 0; k < 5 - row; k++)
+                        Box(at + new Vector3(12 + stack * 8 + k * 0.9f + row * 0.45f, row * 0.8f, 0), 0.8f, 0.8f, 7, new Color(165, 122, 78), Surface.Bark);
+        }
+
+        // každá stanice má jinak velkou a jinak postavenou obec
+        for (int n = 0; n < map.Stations.Count; n++)
+        {
+            var station = map.Stations[n];
+            if (station.Area.Count == 0 || station.Area[0].Z > 100) continue;
+            float center = station.Area.Average(p => p.X);
+            var (houses, perRow) = (n % 10) switch
+            {
+                0 => (34, 9), 1 => (7, 7), 2 => (18, 6), 3 => (5, 3), 4 => (38, 11),
+                5 => (14, 7), 6 => (20, 5), 7 => (28, 8), 8 => (11, 4), _ => (24, 10)
+            };
+            float x0 = center - perRow * 11 + Next(-35, 35);
+            for (int i = 0; i < houses; i++)
+            {
+                int row = i / perRow;
+                float bendZ = MathF.Sin(i % perRow * (0.35f + n * 0.07f) + n) * 7;
+                House(x0 + i % perRow * 22 + row % 2 * 11 + Next(-6, 6), 92 + row * 19 + bendZ + Next(-3, 3));
+            }
+
+            float side = x0 + perRow * 22 + 18;
+            if (n is 0 or 4 or 7) Church(side, 105);
+            if (n is 2 or 9) Church(x0 - 30, 125);
+            if (n is 4 or 7) WaterTower(x0 - 24, 92);
+            if (n is 1 or 5) Barn(side + 5, 100);
+            if (n is 6 or 8) Sawmill(x0 - 55, 98);
+            if (n == 3) Barn(x0 - 40, 115);
         }
 
         // silnice s přerušovanou čárou a lampami
@@ -147,19 +198,23 @@ public static class Scenery
 
         // barevná pole, ploty a balíky slámy
         Color[] crops = { new(235, 210, 50), new(205, 165, 80), new(135, 105, 180), new(120, 170, 60), new(200, 70, 55) };
-        for (float x = startX + 60; x < endX - 60; x += 95)
+        for (float x = startX + 60; x < endX - 140; x += Next(70, 210))
         {
+            if (random.Next(5) == 0) continue;   // občas jen louka
             var color = crops[random.Next(crops.Length)];
-            for (int row = 0; row < 7; row++)
-                for (int k = 0; k < 14; k++)
+            int rows = random.Next(3, 9), length = random.Next(8, 24);
+            float near = Next(-104, -88);
+            for (int row = 0; row < rows; row++)
+                for (int k = 0; k < length; k++)
                 {
-                    float px = x + k * 4.5f, pz = -92 - row * 5;
+                    float px = x + k * 4.5f + row * 1.3f, pz = near - row * 5;
                     if (!Free(px, pz, 14)) continue;
-                    Box(new Vector3(px, Ground(px, pz), pz), 4.2f, 0.45f, 2.2f, color, Surface.Leaves);
+                    Box(new Vector3(px, Ground(px, pz), pz), 4.2f, Next(0.35f, 0.6f), 2.2f, color, Surface.Leaves);
                 }
-            for (int k = 0; k < 20; k++)
+            if (random.Next(2) == 0) continue;
+            for (int k = 0; k < length; k++)
             {
-                float px = x + k * 3.4f, pz = -87;
+                float px = x + k * 4.5f, pz = near + 5;
                 if (Free(px, pz, 8)) Box(new Vector3(px, Ground(px, pz), pz), 0.18f, 1.1f, 0.18f, new Color(120, 85, 55), Surface.Wood);
             }
         }
@@ -176,7 +231,7 @@ public static class Scenery
         }
 
         // větrné mlýny na kopcích
-        for (float x = minX + 500; x < maxX; x += 900)
+        for (float x = minX + 500; x < maxX; x += Next(650, 2100))
         {
             var at = new Vector3(x, Height(x, -300) - 1, -300);
             Cone(at, 7, 34, 8, new Color(235, 235, 230), Surface.Plaster);

@@ -34,7 +34,8 @@ public class Route
         Speeds.Add(speed);
     }
 
-    public static Route? Build(TrackMap map, Scenario scenario, out string error)
+    public static Route? Build(TrackMap map, Scenario scenario, out string error,
+                               float trainLength = Rendering.TrainModel.UnitLength)
     {
         error = "Scénář potřebuje aspoň dvě zastávky";
         if (scenario.Stops.Count < 2) return null;
@@ -110,13 +111,13 @@ public class Route
                 var path = Find(state, targets[t]);
                 if (path == null) { ok = false; error = $"Do stanice {scenario.Stops[t].Station} nevede cesta"; break; }
                 foreach (var c in path) { Add(c); state = c; }
-                route.Stops.Add(route.Length + Rendering.TrainModel.Length / 2);
+                route.Stops.Add(route.Length + trainLength / 2);
             }
             if (!ok) continue;
             // dojezd za poslední zastávkou
             var last = route._points[^1];
             var forward = Vector3.Normalize(last - route._points[^2]);
-            for (int i = 1; i <= 40; i++) route.Push(last + forward * i, route.Speeds[^1]);
+            for (int i = 1; i <= 40 + trainLength / 2; i++) route.Push(last + forward * i, route.Speeds[^1]);
             return route;
         }
         return null;

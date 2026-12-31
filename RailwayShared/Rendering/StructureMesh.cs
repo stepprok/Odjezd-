@@ -11,6 +11,13 @@ public static class StructureMesh
     ("25755 65656 34443 65556 74647 74644 34553 55755 72227 11152 55655 44447 57755 65555 25552 65644 25563 65655 34216 72222 " +
      "55557 55552 55775 55255 55222 71247 75557 26227 71747 71317 55711 74717 74757 71111 75757 75717 00700 11244").Split(' ');
 
+    // pět řádků znaku po třech bitech (i pro nápisy na vozech)
+    internal static int[]? Glyph(char c)
+    {
+        int i = Chars.IndexOf(char.ToUpperInvariant(c));
+        return i < 0 ? null : Font[i].Select(row => row - '0').ToArray();
+    }
+
     public static void Add(MeshBuilder mesh, TrackMap map)
     {
         foreach (var s in map.Structures)

@@ -51,17 +51,21 @@ public partial class EditorGame
         {
             var (side, height) = PlatformAt(stops[i].Station, _route!.Stops[i]);
             if (side == 0) continue;
-            float center = _route.Stops[i] - TrainModel.Length / 2;
-            for (int n = _random.Next(5, 11); n > 0; n--)
+            var doors = DoorsAtPlatform(stops[i].Station, _route.Stops[i]);
+            if (doors.Length == 0) continue;
+            for (int n = _random.Next(5, 11) + 3 * (_consist!.Vehicles.Count - 1); n > 0; n--)
             {
                 var p = NewPassenger(i, side, height, true);
-                float door = _random.Next(2) == 0 ? -11.85f : 11.85f;
-                p.At = new Vector3(center + door + Between(-5, 5), Between(2.4f, 3.3f), height);
+                p.At = new Vector3(doors[_random.Next(doors.Length)] + Between(-5, 5), Between(2.4f, 3.3f), height);
                 p.Heading = new Vector3(0, -1, 0);   // kouká ke koleji
                 _passengers.Add(p);
             }
         }
     }
+
+    // dveře, které při daném čele vlaku stojí u nástupiště (vzdálenost po trase)
+    private float[] DoorsAtPlatform(string station, float front) =>
+        _consist!.Doors().Select(d => front - d).Where(s => PlatformNear(station, s, 4.5f).Side != 0).ToArray();
 
     // jakmile se dveře otevřou, nejdřív lidé vystoupí a pak nastoupí
     private void StartExchange()
@@ -69,9 +73,9 @@ public partial class EditorGame
         var stops = Map.Scenarios[_scenario].Stops;
         var (side, height) = PlatformAt(stops[_next].Station, _front);
         if (side == 0) return;
-        float center = _front - TrainModel.Length / 2;
-        float[] doors = { center - 11.85f, center + 11.85f };
-        float[] delay = { 0, 0 };
+        var doors = DoorsAtPlatform(stops[_next].Station, _front);
+        if (doors.Length == 0) return;
+        var delay = new float[doors.Length];
 
         if (_exchanged.Add(_next))
         {
@@ -80,7 +84,7 @@ public partial class EditorGame
             _aboard -= leaving;
             for (int n = leaving; n > 0; n--)
             {
-                int d = n % 2;
+                int d = n % doors.Length;
                 var p = NewPassenger(_next, side, height, false);
                 p.At = new Vector3(doors[d], 1.2f, Floor);
                 p.Delay = delay[d] += 0.9f;
@@ -92,9 +96,9 @@ public partial class EditorGame
         }
 
         foreach (var p in _passengers.Where(q => q.Stop == _next && q.Boarding && !q.Active)
-                                     .OrderBy(q => MathF.Min(MathF.Abs(q.At.X - doors[0]), MathF.Abs(q.At.X - doors[1]))))
+                                     .OrderBy(q => doors.Min(x => MathF.Abs(q.At.X - x))))
         {
-            int d = MathF.Abs(p.At.X - doors[0]) < MathF.Abs(p.At.X - doors[1]) ? 0 : 1;
+            int d = Enumerable.Range(0, doors.Length).MinBy(k => MathF.Abs(p.At.X - doors[k]));
             p.Side = side;
             p.Delay = delay[d] += 0.9f;
             p.Active = true;
@@ -172,8 +176,8 @@ public partial class EditorGame
         Renderer.HeadPosition = head + forward * 0.3f + Vector3.Up * 1.8f;
         Renderer.HeadDirection = Vector3.Normalize(forward - Vector3.Up * 0.08f);
 
-        Renderer.Glowing = vehicle.Where(part => part.Item1 == _train!.Inside)
-            .Append((white, _train!.Lamps(_route, _front))).Append((white, _worldGlow)).ToArray();
+        Renderer.Glowing = vehicle.Where(part => _consist!.IsInside(part.Item1))
+            .Append((white, _consist!.Lamps(_route, _front))).Append((white, _worldGlow)).ToArray();
     }
 
     private Microsoft.Xna.Framework.Graphics.Texture2D? _white;

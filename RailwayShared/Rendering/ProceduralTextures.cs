@@ -22,8 +22,9 @@ public static class ProceduralTextures
 
         float strength = surface switch
         {
-            Surface.Gravel => 7f, Surface.Plaster => 3f, Surface.Roof => 6f, Surface.Bark => 6f,
-            Surface.Metal => 0.6f, Surface.Glow => 0f, _ => 3.5f
+            Surface.Gravel => 9f, Surface.Plaster => 4.5f, Surface.Roof => 8f, Surface.Bark => 8f,
+            Surface.Ground => 5.5f, Surface.Wood => 5f, Surface.Leaves => 5f,
+            Surface.Metal => 0.8f, Surface.Glow => 0f, _ => 3.5f
         };
 
         var albedo = new Color[size * size];
