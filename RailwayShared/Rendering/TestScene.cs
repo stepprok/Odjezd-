@@ -44,6 +44,8 @@ public static class TestScene
         if (map.RandomTrees) AddTrees(mesh, map);
         NatureMesh.Add(mesh, map);
         StructureMesh.Add(mesh, map);
+        foreach (var o in map.Objects)
+            mesh.Objects.Add(new ObjectInstance(o.File, new Vector3(o.X, HeightAt(o.X, o.Z) + o.Height, o.Z), o.Rotation, o.Scale));
         if (map.Scenery) Scenery.Add(mesh, map);
         return mesh;
     }

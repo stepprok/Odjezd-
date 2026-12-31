@@ -12,7 +12,7 @@ namespace OdjezdEditor;
 
 public partial class EditorGame : RailwayGame
 {
-    private enum Tool { Select, Build, Tiles, Stations, Signals, Nature, Structures, Scenarios }
+    private enum Tool { Select, Build, Tiles, Stations, Signals, Nature, Structures, Scenarios, Objects }
 
     private readonly History _history = new();
     private ImGuiRenderer _ui = null!;
@@ -57,6 +57,7 @@ public partial class EditorGame : RailwayGame
         AddMarkers(scene);
         AddStationMarkers(scene);
         AddNatureMarkers(scene);
+        AddObjectMarkers(scene);
         if (_selected < 0 || _selected >= Map.Points.Count) return scene;
 
         var p = Map.Points[_selected];
@@ -83,6 +84,7 @@ public partial class EditorGame : RailwayGame
         HandleSignals(mouse, clicked);
         HandleNature(mouse, clicked);
         HandleStructures(mouse, clicked);
+        HandleObjects(mouse, clicked);
 
         if (io.WantTextInput) return;
         HandleBuild(mouse, clicked);
@@ -116,6 +118,8 @@ public partial class EditorGame : RailwayGame
         CancelBuild();
         Map = JsonSerializer.Deserialize<TrackMap>(state)!;
         _selected = Math.Min(_selected, Map.Points.Count - 1);
+        _objectSelected = -1;
+        _objectDragging = false;
         Changed();
     }
 
@@ -125,6 +129,7 @@ public partial class EditorGame : RailwayGame
 
     private void DeleteSelected()
     {
+        if (_tool == Tool.Objects) { DeleteObject(_objectSelected); return; }
         if (HasSegment) { DeleteSegment(); return; }
         if (_selected < 0 || _selected >= Map.Points.Count) return;
         _history.Push(Snapshot());
@@ -164,6 +169,8 @@ public partial class EditorGame : RailwayGame
         CancelBuild();
         _history.Clear();
         _selected = -1;
+        _objectSelected = -1;
+        _objectDragging = false;
         _saved = Snapshot();
         Changed();
     }

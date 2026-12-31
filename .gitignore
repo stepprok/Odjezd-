@@ -1,2 +1,5 @@
 bin/
 obj/
+# cizí objekty z OMSI nepatří do repozitáře
+data/scenery/
+config/omsi.json

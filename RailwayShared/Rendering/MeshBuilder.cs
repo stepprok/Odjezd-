@@ -29,6 +29,9 @@ public class MeshBuilder
 
     private MeshBuilder? _detail;
 
+    // OMSI objekty mají vlastní textury, staví je až renderer
+    public List<ObjectInstance> Objects { get; } = new();
+
     public IReadOnlyDictionary<Surface, List<SceneVertex>> Parts => _parts;
 
     // drobnosti, které se kreslí jen zblízka
@@ -40,6 +43,7 @@ public class MeshBuilder
         foreach (var (surface, vertices) in other._parts)
             PartOf(surface).AddRange(vertices);
         if (other._detail != null) Detail.Append(other._detail);
+        Objects.AddRange(other.Objects);
         return this;
     }
 

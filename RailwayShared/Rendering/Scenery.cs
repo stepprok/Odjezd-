@@ -58,7 +58,7 @@ public static class Scenery
         // okolní terén
         int columns = (int)MathF.Ceiling((maxX - minX + 1600) / Step);
         Color Shade(float y) => y > 100 ? new Color(240, 243, 250) : y > 72 ? new Color(125, 118, 108)
-                              : y > 30 ? new Color(66, 98, 50) : new Color(106, 128, 62);
+                              : y > 30 ? new Color(66, 98, 50) : new Color(84, 108, 50);
         for (int i = 0; i < columns; i++)
             for (int j = -18; j < 18; j++)
             {

@@ -22,6 +22,9 @@ public record TrackSegment(
 // Výhybka: místo, kde z koleje odbočuje další.
 public record TrackSwitch(TrackPoint Position, float DirX, float DirZ, int Side);
 
+// Objekt z OMSI postavený na mapě. File je cesta ke .sco relativně ke složce OMSI.
+public record PlacedObject(string File, float X, float Z, float Height = 0, float Rotation = 0, float Scale = 1);
+
 public class TrackMap
 {
     public string Name { get; set; } = "Nová mapa";
@@ -36,6 +39,7 @@ public class TrackMap
     public List<Plant> Plants { get; set; } = new();
     public List<River> Rivers { get; set; } = new();
     public List<Structure> Structures { get; set; } = new();
+    public List<PlacedObject> Objects { get; set; } = new();
     public List<Scenario> Scenarios { get; set; } = new();
     public bool Scenery { get; set; }   // bohatá okolní krajina
     public List<TrackPoint> Crossings { get; set; } = new();   // přejezdy

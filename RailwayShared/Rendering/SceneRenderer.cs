@@ -18,6 +18,7 @@ public class SceneRenderer
     private record Chunk(Surface Surface, VertexBuffer Buffer, BoundingBox Box, bool Detail);
     private readonly List<Chunk> _chunks = new();
     private readonly Texture2D _noise;
+    private readonly ObjectLayer _objects;
     private readonly ParticleSystem _particles = new();
     private readonly RenderTarget2D _shadow;
     private RenderTarget2D? _color, _reflection, _effects;
@@ -58,6 +59,7 @@ public class SceneRenderer
         _scene = content.Load<Effect>("Shaders/Scene");
         _post = content.Load<Effect>("Shaders/Post");
         _noise = ProceduralTextures.CreateNoise(device);
+        _objects = new ObjectLayer(device);
         foreach (var surface in Enum.GetValues<Surface>())
             _materials[surface] = ProceduralTextures.Create(device, surface);
         _shadow = new RenderTarget2D(device, ShadowSize * 2, ShadowSize, false, SurfaceFormat.Single, DepthFormat.Depth24);
@@ -67,6 +69,7 @@ public class SceneRenderer
     {
         foreach (var chunk in _chunks) chunk.Buffer.Dispose();
         _chunks.Clear();
+        _objects.Update(mesh.Objects);
         AddChunks(mesh, false);
         if (mesh.HasDetail) AddChunks(mesh.Detail, true);
         // stejné materiály po sobě, ať se textury nepřepínají zbytečně
@@ -220,6 +223,7 @@ public class SceneRenderer
                 if (chunk.Detail && (!isNear || DistanceTo(chunk.Box, eye) > DetailDistance)) continue;
                 if (frustum.Intersects(chunk.Box)) DrawBuffer(chunk.Buffer);
             }
+            DrawObjects(frustum, eye, true);
             DrawVehicle(true);
         }
         Set(_scene, "LightViewProj", near);
@@ -276,10 +280,51 @@ public class SceneRenderer
                 Set(_scene, "Emissive", surface == Surface.Glow ? 1f : 0f);
                 Set(_scene, "Puddles", surface == Surface.Ground ? settings.Puddles : 0f);
                 Set(_scene, "Variation", surface == Surface.Ground ? 1f : 0f);
+                Set(_scene, "MacroStrength", 1f);
+                Set(_scene, "AlphaCut", 0f);
             }
             DrawBuffer(chunk.Buffer);
         }
+        DrawObjects(frustum, eye, false);
         DrawVehicle(false);
+    }
+
+    private void DrawObjects(BoundingFrustum frustum, Vector3 eye, bool shadows)
+    {
+        if (_objects.Batches.Count == 0) return;
+        var technique = _scene.CurrentTechnique;
+        foreach (var batch in _objects.Batches)
+        {
+            if (!frustum.Intersects(batch.Box) || Culling && DistanceTo(batch.Box, eye) > 1300) continue;
+            var texture = batch.Texture ?? (_white ??= Solid(Color.White));
+            if (shadows)
+            {
+                // výřezy (listí, ploty) vrhají stín podle textury
+                _scene.CurrentTechnique = batch.Cutoff > 0 ? _scene.Techniques["ShadowsCutout"] : technique;
+                if (batch.Cutoff > 0) Set(_scene, "AlbedoMap", texture);
+            }
+            else SetPlain(texture, 0f);
+            Set(_scene, "AlphaCut", batch.Cutoff);
+            DrawBuffer(batch.Buffer);
+        }
+        _scene.CurrentTechnique = technique;
+        Set(_scene, "AlphaCut", 0f);
+    }
+
+    // materiál bez procedurálních efektů (vlak, objekty)
+    private void SetPlain(Texture2D texture, float glow)
+    {
+        Set(_scene, "AlbedoMap", texture);
+        Set(_scene, "NormalMap", _flatNormal ??= Solid(new Color(128, 128, 255)));
+        Set(_scene, "OrmMap", _flatOrm ??= Solid(new Color(255, 90, 0)));
+        Set(_scene, "BumpStrength", 0f);
+        Set(_scene, "DetailStrength", 0f);
+        Set(_scene, "Translucency", 0f);
+        Set(_scene, "Emissive", glow);
+        Set(_scene, "Puddles", 0f);
+        Set(_scene, "Variation", 0f);
+        Set(_scene, "MacroStrength", 0f);
+        Set(_scene, "AlphaCut", 0f);
     }
 
     private Texture2D? _flatNormal, _flatOrm;
@@ -301,18 +346,7 @@ public class SceneRenderer
         foreach (var (texture, vertices, glow) in parts)
         {
             if (vertices.Length == 0) continue;
-            if (!shadows)
-            {
-                Set(_scene, "AlbedoMap", texture);
-                Set(_scene, "NormalMap", _flatNormal ??= Solid(new Color(128, 128, 255)));
-                Set(_scene, "OrmMap", _flatOrm ??= Solid(new Color(255, 90, 0)));
-                Set(_scene, "BumpStrength", 0f);
-                Set(_scene, "DetailStrength", 0f);
-                Set(_scene, "Translucency", 0f);
-                Set(_scene, "Emissive", glow);
-                Set(_scene, "Puddles", 0f);
-                Set(_scene, "Variation", 0f);
-            }
+            if (!shadows) SetPlain(texture, glow);
             foreach (var pass in _scene.CurrentTechnique.Passes)
             {
                 pass.Apply();

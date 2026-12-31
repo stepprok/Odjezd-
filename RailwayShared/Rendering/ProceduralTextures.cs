@@ -5,13 +5,15 @@ namespace RailwayShared.Rendering;
 
 public record Material(Texture2D Albedo, Texture2D Normal, Texture2D Orm);
 
-// Všechny textury se počítají při startu z procedurálního šumu (bez souborů).
+// Materiály: fotografické ze souborů, ostatní se počítají při startu ze šumu.
 public static class ProceduralTextures
 {
     private record struct Sample(float Height, Vector3 Color, float Occlusion, float Roughness, float Metal);
 
     public static Material Create(GraphicsDevice device, Surface surface)
     {
+        if (FileTextures.Load(device, surface) is Material loaded) return loaded;
+
         int size = surface is Surface.Ground or Surface.Gravel ? 512 : 256;
         var samples = new Sample[size * size];
         Parallel.For(0, size, y =>
@@ -189,7 +191,7 @@ public static class ProceduralTextures
         return (first, second - first, id);
     }
 
-    private static Texture2D Upload(GraphicsDevice device, Color[] data, int size)
+    internal static Texture2D Upload(GraphicsDevice device, Color[] data, int size)
     {
         var texture = new Texture2D(device, size, size, true, SurfaceFormat.Color);
         for (int level = 0; size > 0; level++)

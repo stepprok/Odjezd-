@@ -10,6 +10,8 @@ float BumpStrength;   // síla normal mapy
 float DetailStrength; // druhá, hrubší vrstva normal mapy
 float Puddles;        // kaluže s odrazem (jen zem)
 float Variation;      // proměnlivá barva trávy (jen zem)
+float MacroStrength;  // velké barevné skvrny (0 u objektů a vozidel)
+float AlphaCut;       // > 0: průhledné části textury se vyříznou
 float ClipOn;         // 1 při kreslení odrazu
 float ClipHeight;
 float ReflectionOn;
@@ -86,7 +88,9 @@ float4 LitPS(VsOut i) : COLOR0
 {
     clip(lerp(1.0, i.World.y - ClipHeight, ClipOn));
 
-    float3 albedo = pow(abs(tex2D(AlbedoSampler, i.Uv).rgb * i.Color.rgb), 2.2);
+    float4 texel = tex2D(AlbedoSampler, i.Uv);
+    clip(texel.a - AlphaCut);
+    float3 albedo = pow(abs(texel.rgb * i.Color.rgb), 2.2);
     float3 orm = tex2D(OrmSampler, i.Uv).rgb;
     float3 bump = tex2D(NormalSampler, i.Uv).xyz * 2 - 1;
     // hrubší vrstva v jiném měřítku a pootočená, rozbije opakování dlaždic
@@ -110,7 +114,7 @@ float4 LitPS(VsOut i) : COLOR0
 
     // velké barevné skvrny, ať se textura viditelně neopakuje
     float macro = Noise(i.World.xz * 0.011);
-    albedo *= 0.75 + macro * 0.5;
+    albedo *= lerp(1.0, 0.75 + macro * 0.5, MacroStrength);
     // suchá a šťavnatá místa na loukách
     float dry = smoothstep(0.42, 0.66, Noise(i.World.xz * 0.0041 + 0.71));
     float lush = smoothstep(0.52, 0.70, Noise(i.World.xz * 0.027 + 0.19));
@@ -203,6 +207,28 @@ float4 ShadowPS(ShadowOut i) : COLOR0
     return float4(i.Depth.x / i.Depth.y, 0, 0, 1);
 }
 
+struct CutOut
+{
+    float4 Position : POSITION0;
+    float2 Depth : TEXCOORD0;
+    float2 Uv : TEXCOORD1;
+};
+
+CutOut CutVS(float4 position : POSITION0, float2 uv : TEXCOORD0)
+{
+    CutOut o;
+    o.Position = mul(position, LightViewProj);
+    o.Depth = o.Position.zw;
+    o.Uv = uv;
+    return o;
+}
+
+float4 CutPS(CutOut i) : COLOR0
+{
+    clip(tex2D(AlbedoSampler, i.Uv).a - AlphaCut);
+    return float4(i.Depth.x / i.Depth.y, 0, 0, 1);
+}
+
 // ---------- obloha ----------
 
 struct SkyOut
@@ -269,5 +295,6 @@ float4 ContactPS(PartOut i) : COLOR0
 technique Contact  { pass P0 { VertexShader = compile vs_3_0 PartVS();   PixelShader = compile ps_3_0 ContactPS(); } }
 technique Lit      { pass P0 { VertexShader = compile vs_3_0 LitVS();    PixelShader = compile ps_3_0 LitPS(); } }
 technique Shadows  { pass P0 { VertexShader = compile vs_3_0 ShadowVS(); PixelShader = compile ps_3_0 ShadowPS(); } }
+technique ShadowsCutout { pass P0 { VertexShader = compile vs_3_0 CutVS(); PixelShader = compile ps_3_0 CutPS(); } }
 technique Skybox   { pass P0 { VertexShader = compile vs_3_0 SkyVS();    PixelShader = compile ps_3_0 SkyPS(); } }
 technique Particle { pass P0 { VertexShader = compile vs_3_0 PartVS();   PixelShader = compile ps_3_0 PartPS(); } }

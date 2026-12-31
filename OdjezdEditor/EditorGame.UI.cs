@@ -54,6 +54,7 @@ public partial class EditorGame
         DrawSignals();
         DrawNature();
         DrawStructures();
+        DrawObjects();
         DrawScenarios();
         DrawGraphicsPanel();
         DrawViewportBadge();
@@ -255,6 +256,7 @@ public partial class EditorGame
         if (ToolButton("Signály", Icon.Graphics, _tool == Tool.Signals, true, "Signály")) _tool = Tool.Signals;
         if (ToolButton("Příroda", Icon.Place, _tool == Tool.Nature, true, "Příroda")) _tool = Tool.Nature;
         if (ToolButton("Stavby", Icon.Place, _tool == Tool.Structures, true, "Stavby")) _tool = Tool.Structures;
+        if (ToolButton("Objekty", Icon.Place, _tool == Tool.Objects, true, "Objekty z OMSI 2 (.sco)")) _tool = Tool.Objects;
         if (ToolButton("Jízda", Icon.Play, _tool == Tool.Scenarios, true, "Jízda")) _tool = Tool.Scenarios;
         ImGui.Separator();
         if (ToolButton("Delete", Icon.Delete, false, _selected >= 0 || HasSegment, "Smazat (Del)")) DeleteSelected();
