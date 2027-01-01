@@ -9,8 +9,7 @@ public static class SignalMesh
     public static void Add(MeshBuilder mesh, TrackMap map)
     {
         var occupied = SignalLogic.Occupied(map);
-        for (int i = 0; i < map.Signals.Count; i++)
-            AddSignal(mesh, map.Signals[i], occupied[i]);
+        for (int i = 0; i < map.Signals.Count; i++) AddSignal(mesh, map.Signals[i], occupied[i]);
 
         foreach (var train in map.Trains)
         {
@@ -22,83 +21,95 @@ public static class SignalMesh
         }
     }
 
-    private static void AddSignal(MeshBuilder mesh, Signal s, bool occupied)
+    private const float LampStep = 0.3f, LampRadius = 0.095f, HeadWidth = 0.5f, HeadDepth = 0.24f;
+    private static readonly Color Black = new(18, 18, 20), Steel = new(165, 168, 170),
+                                  Red = new(205, 32, 32), Concrete = new(175, 172, 164);
+
+    // barvy světel shora dolů podle počtu lamp
+    private static Color[] Lamps(int count) => count switch
+    {
+        2 => new[] { Color.Lime, Color.Yellow },
+        3 => new[] { Color.Yellow, Color.Lime, Color.Red },
+        4 => new[] { Color.Yellow, Color.Lime, Color.Red, Color.White },
+        _ => new[] { Color.Yellow, Color.Lime, Color.Red, Color.White, Color.Yellow }
+    };
+
+    // které světlo svítí: předvěst ukazuje žlutou místo červené
+    private static int Lit(int count, bool occupied) =>
+        count == 2 ? (occupied ? 1 : 0) : (occupied ? 2 : 1);
+
+    private static float MastHeight(SignalType type) =>
+        type switch { SignalType.Stozarovy => 4f, SignalType.Nizky => 2f, _ => 0.3f };
+
+    private static (Vector3 Foot, Vector3 Right, Vector3 Forward) Frame(Signal s)
     {
         var f = new Vector3(s.DirX, 0, s.DirZ);
         var r = Vector3.Cross(f, Vector3.Up);
-        var foot = TrackPath.ToVector(s.Position) + r * 2.6f;
+        return (TrackPath.ToVector(s.Position) + r * 2.6f, r, f);
+    }
 
-        void Box(float y, float w, float h, float l, Color c, Surface m, float back = 0, float side = 0) =>
-            mesh.AddBox(foot + Vector3.Up * y - f * back + r * side, r, Vector3.Up, f, w, h, l, c, m);
+    // kulatá čočka; extra = o kolik je předsazená před čelem skříně
+    private static void Lens(MeshBuilder mesh, Signal s, int index, Color color, Surface surface, float extra)
+    {
+        var (foot, _, f) = Frame(s);
+        int count = Lamps(s.Lamps).Length;
+        float y = MastHeight(s.Type) + 0.1f + (count - index - 0.5f) * LampStep;
+        var center = foot + Vector3.Up * y - f * (HeadDepth / 2 + extra);
+        Shapes.Tube(mesh, center, center - f * 0.015f, LampRadius, color, surface);
+    }
 
-        // výška stožáru
-        float mast = s.Type switch
-        {
-            SignalType.Stozarovy => 4.2f,
-            SignalType.Nizky => 2.1f,
-            _ => 0.35f
-        };
+    // svítící světlo za jízdy (překryje to ze statické scény)
+    public static void AddLive(MeshBuilder dim, MeshBuilder glow, Signal s, bool occupied)
+    {
+        var lamps = Lamps(s.Lamps);
+        int lit = Lit(lamps.Length, occupied);
+        for (int i = 0; i < lamps.Length; i++)
+            Lens(i == lit ? glow : dim, s, i, i == lit ? lamps[i] : lamps[i] * 0.12f,
+                 i == lit ? Surface.Glow : Surface.Metal, 0.02f);
+    }
 
-        // základna
-        Box(0.08f, 0.55f, 0.16f, 0.55f, new Color(55, 55, 58), Surface.Metal);
+    private static void AddSignal(MeshBuilder mesh, Signal s, bool occupied)
+    {
+        var (foot, r, f) = Frame(s);
+        Vector3 Up(float y) => foot + Vector3.Up * y;
+        void Box(float y, float w, float h, float l, Color c, Surface m, float toViewer = 0, float side = 0) =>
+            mesh.AddBox(Up(y) - f * toViewer + r * side, r, Vector3.Up, f, w, h, l, c, m);
 
-        // pruhovaný stožár (červená / bílá) – u trpaslíka jen krátký
-        if (s.Type != SignalType.Trpaslici)
-        {
-            int stripes = (int)(mast / 0.45f);
-            for (int i = 0; i < stripes; i++)
-            {
-                bool white = i % 2 == 0;
-                Box(i * 0.45f + 0.225f, 0.14f, 0.45f, 0.14f,
-                    white ? Color.White : new Color(190, 25, 25), Surface.Plaster);
-            }
-            // horní čepička stožáru
-            Box(mast + 0.05f, 0.18f, 0.12f, 0.18f, new Color(40, 40, 42), Surface.Metal);
-        }
+        float mast = MastHeight(s.Type);
+        var lamps = Lamps(s.Lamps);
+        float head = lamps.Length * LampStep + 0.2f;
+
+        // betonový základ a patka stožáru
+        Box(0.05f, 0.65f, 0.1f, 0.65f, Concrete, Surface.Plaster);
+        Box(0.18f, 0.42f, 0.18f, 0.42f, Steel, Surface.Metal);
+
+        if (s.Type == SignalType.Trpaslici) Box(mast / 2 + 0.15f, 0.2f, mast, 0.2f, Steel, Surface.Metal);
         else
         {
-            Box(0.2f, 0.22f, 0.35f, 0.22f, new Color(45, 45, 48), Surface.Metal);
+            // spodek šedý, nad ním červené a bílé pruhy, pod skříní zase šedý krček
+            float from = mast * 0.25f, to = mast - 0.3f, band = (to - from) / (mast > 3 ? 5 : 3);
+            Shapes.Tube(mesh, Up(0.25f), Up(from), 0.095f, Steel, Surface.Metal);
+            for (int i = 0; from + i * band < to - 0.01f; i++)
+                Shapes.Tube(mesh, Up(from + i * band), Up(from + (i + 1) * band), 0.085f,
+                            i % 2 == 0 ? Red : Color.White, Surface.Plaster);
+            Shapes.Tube(mesh, Up(to), Up(mast + 0.1f), 0.075f, Steel, Surface.Metal);
+            Box(mast - 0.04f, 0.3f, 0.09f, 0.2f, Red, Surface.Plaster);
         }
 
-        // skříň návěstidla
-        int lamps = (int)(s.Lamps == 0 ? SignalLamps.Four : s.Lamps);
-        float headH = 0.28f + lamps * 0.34f;
-        float headY = mast + headH * 0.5f + 0.15f;
+        // černá skříň se zkosenými konci
+        Box(mast + 0.1f + head / 2 - 0.1f, HeadWidth, head - 0.16f, HeadDepth, Black, Surface.Metal);
+        foreach (float y in new[] { mast + 0.04f, mast + head - 0.04f })
+            Box(y, HeadWidth - 0.12f, 0.08f, HeadDepth, Black, Surface.Metal);
 
-        // tělo skříně (černé)
-        Box(headY, 0.48f, headH, 0.28f, new Color(18, 18, 20), Surface.Metal);
-
-        // stříška / clona nahoře
-        Box(mast + headH + 0.28f, 0.56f, 0.08f, 0.38f, new Color(25, 25, 28), Surface.Metal, 0.05f);
-
-        // boční stínidla (malé „křídla“)
-        Box(headY, 0.06f, headH * 0.85f, 0.22f, new Color(22, 22, 24), Surface.Metal, 0.02f, 0.28f);
-        Box(headY, 0.06f, headH * 0.85f, 0.22f, new Color(22, 22, 24), Surface.Metal, 0.02f, -0.28f);
-
-        // pořadí světel shora dolů podle počtu lamp (české uspořádání)
-        // 4: žlutá, zelená, červená, bílá
-        // 3: zelená, červená, bílá  (nebo žlutá/zelená/červená)
-        // 2: zelená, červená
-        Color[] order = lamps switch
+        int lit = Lit(lamps.Length, occupied);
+        for (int i = 0; i < lamps.Length; i++)
         {
-            2 => new[] { Color.Lime, Color.Red },
-            3 => new[] { Color.Lime, Color.Red, Color.White },
-            _ => new[] { Color.Yellow, Color.Lime, Color.Red, Color.White }
-        };
-
-        // která lampa svítí
-        int lit = occupied ? Array.IndexOf(order, Color.Red) : Array.IndexOf(order, Color.Lime);
-        if (lit < 0) lit = occupied ? 1 : 0;
-
-        for (int i = 0; i < order.Length; i++)
-        {
-            float ly = mast + headH - 0.22f - i * 0.34f;
-            // čočka / lampa
-            Box(ly, 0.26f, 0.26f, 0.08f,
-                i == lit ? order[i] : order[i] * 0.12f,
-                i == lit ? Surface.Glow : Surface.Metal, 0.18f);
-            // jemný rámeček kolem lampy
-            Box(ly, 0.30f, 0.30f, 0.04f, new Color(12, 12, 14), Surface.Metal, 0.14f);
+            float y = mast + 0.1f + (lamps.Length - i - 0.5f) * LampStep;
+            Lens(mesh, s, i, i == lit ? lamps[i] : lamps[i] * 0.12f, i == lit ? Surface.Glow : Surface.Metal, 0);
+            // stříška nad čočkou
+            Box(y + LampRadius + 0.02f, 0.24f, 0.025f, 0.14f, Black, Surface.Metal, HeadDepth / 2 + 0.07f);
+            foreach (float side in new[] { -0.115f, 0.115f })
+                Box(y + LampRadius - 0.025f, 0.02f, 0.085f, 0.09f, Black, Surface.Metal, HeadDepth / 2 + 0.045f, side);
         }
     }
 }

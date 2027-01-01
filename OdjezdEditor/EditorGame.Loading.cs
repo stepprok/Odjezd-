@@ -2,6 +2,7 @@ using ImGuiNET;
 using Microsoft.Xna.Framework;
 using RailwayShared.Data;
 using RailwayShared.Geometry;
+using RailwayShared.Rendering;
 using NVec2 = System.Numerics.Vector2;
 using NVec4 = System.Numerics.Vector4;
 
@@ -121,18 +122,11 @@ public partial class EditorGame
 
         // titulek
         ImGui.SetCursorPos(new NVec2(0, h * 0.38f));
+        ImGui.PushFont(ImGuiRenderer.BigFont);
         var titleSize = ImGui.CalcTextSize(_loadingTitle);
-        // BigFont pokud je
-        if (ImGuiRenderer.BigFont != null) ImGui.PushFont(ImGuiRenderer.BigFont);
-        ImGui.SetCursorPosX(MathF.Max(0, (w - titleSize.X * (ImGuiRenderer.BigFont != null ? 1.0f : 1f)) / 2));
-        // přepočet šířky s fontem
-        if (ImGuiRenderer.BigFont != null)
-        {
-            titleSize = ImGui.CalcTextSize(_loadingTitle);
-            ImGui.SetCursorPosX(MathF.Max(0, (w - titleSize.X) / 2));
-        }
+        ImGui.SetCursorPosX(MathF.Max(0, (w - titleSize.X) / 2));
         ImGui.TextColored(new NVec4(1, 1, 1, 1), _loadingTitle);
-        if (ImGuiRenderer.BigFont != null) ImGui.PopFont();
+        ImGui.PopFont();
 
         // detail
         var detailSize = ImGui.CalcTextSize(_loadingDetail);

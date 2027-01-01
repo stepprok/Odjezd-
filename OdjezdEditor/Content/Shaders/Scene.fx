@@ -102,7 +102,9 @@ float4 LitPS(VsOut i) : COLOR0
 
     float3 V = normalize(CameraPos - i.World);
     float3 geo = dot(i.Normal, i.Normal) > 0.0001 ? normalize(i.Normal) : float3(0, 1, 0);
-    geo *= dot(geo, V) < 0 ? -1.0 : 1.0;
+    // Výřezy (listí, stromy) se neotáčejí: jejich normála míří nahoru a otočením
+    // by všechno nad výškou kamery bylo osvětlené jako zespodu (tmavé).
+    geo *= AlphaCut <= 0 && dot(geo, V) < 0 ? -1.0 : 1.0;
     // tečny srovnáme do roviny povrchu; když je tečna rovnoběžná s normálou
     // (čela vozů, koruny stromů), vezme se náhradní, jinak by vznikly černé fleky
     float3 T = i.Tangent - geo * dot(geo, i.Tangent);

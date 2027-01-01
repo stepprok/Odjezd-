@@ -61,7 +61,7 @@ public static class TestScene
                 AddPath(mesh, path, segment, null);
 
         foreach (var sw in map.Switches)
-            AddSwitchStand(mesh, sw);
+            SwitchStandMesh.Add(mesh, sw);
 
         StationMesh.Add(mesh, map);
         SignalMesh.Add(mesh, map);
@@ -108,15 +108,10 @@ public static class TestScene
                 if (occupied.Any(o => Vector2.DistanceSquared(o, at) < 81)) continue;
 
                 var root = new Vector3(at.X, HeightAt(at.X, at.Y), at.Y);
-                // kmen
-                AddUpright(mesh, root + Vector3.Up * 1.5f * scale, 0.32f * scale, 3.0f * scale, 0.32f * scale,
-                           new Color(118, 88, 62), Surface.Bark);
-                // koruna z více blobů – méně „mlhový“ vzhled
-                var dark = new Color((int)Next(45, 70), (int)Next(95, 125), (int)Next(35, 50));
-                mesh.AddBlob(root + new Vector3(0, 3.6f, 0) * scale, new Vector3(1.5f, 1.3f, 1.5f) * scale, leaf, Surface.Leaves, i);
-                mesh.AddBlob(root + new Vector3(0.55f, 4.2f, 0.3f) * scale, new Vector3(1.0f, 0.9f, 1.0f) * scale, dark, Surface.Leaves, i + 57);
-                mesh.AddBlob(root + new Vector3(-0.4f, 4.0f, -0.2f) * scale, new Vector3(0.95f, 0.85f, 0.95f) * scale, leaf, Surface.Leaves, i + 113);
-                mesh.AddBlob(root + new Vector3(0.1f, 4.7f, 0) * scale, new Vector3(0.8f, 0.7f, 0.8f) * scale, leaf, Surface.Leaves, i + 171);
+                AddUpright(mesh, root + Vector3.Up * 1.4f * scale, 0.35f * scale, 2.8f * scale, 0.35f * scale,
+                           new Color(128, 96, 70), Surface.Bark);
+                mesh.AddBlob(root + new Vector3(0, 3.5f, 0) * scale, new Vector3(1.7f, 1.5f, 1.7f) * scale, leaf, Surface.Leaves, i);
+                mesh.AddBlob(root + new Vector3(0.5f, 4.6f, 0.3f) * scale, new Vector3(1.1f, 1.1f, 1.1f) * scale, leaf, Surface.Leaves, i + 57);
             }
         }
     }
@@ -227,40 +222,6 @@ public static class TestScene
                         0.16f, 0.9f, 0.3f, new Color(110, 108, 105), Surface.Metal);
         mesh.AddBox(position + Vector3.Up * 1.05f, right, Vector3.Up, forward,
                     2.3f, 0.3f, 0.3f, new Color(200, 50, 40), Surface.Plaster);
-    }
-
-    private static void AddSwitchStand(MeshBuilder mesh, TrackSwitch sw)
-    {
-        // Realističtější přestavník (podle klasického mechanického návěstidla výhybky)
-        var forward = new Vector3(sw.DirX, 0, sw.DirZ);
-        var right = Vector3.Cross(forward, Vector3.Up);
-        var at = TrackPath.ToVector(sw.Position) - right * (sw.Side * 2.2f);
-
-        void Box(Vector3 center, float w, float h, float l, Color c, Surface s = Surface.Metal) =>
-            mesh.AddBox(center, right, Vector3.Up, forward, w, h, l, c, s);
-
-        // základna / patka
-        Box(at + Vector3.Up * 0.08f, 0.45f, 0.16f, 0.45f, new Color(40, 40, 42));
-
-        // svislý sloup
-        Box(at + Vector3.Up * 0.55f, 0.11f, 0.9f, 0.11f, new Color(55, 55, 58));
-
-        // horní držák cíle
-        Box(at + Vector3.Up * 1.05f, 0.18f, 0.12f, 0.18f, new Color(45, 45, 48));
-
-        // bílý cíl (deska / terč) – mírně nakloněný do strany
-        var targetCenter = at + Vector3.Up * 1.15f + right * 0.22f;
-        Box(targetCenter, 0.55f, 0.38f, 0.06f, Color.White, Surface.Plaster);
-        // černý okraj cíle
-        Box(targetCenter + forward * 0.01f, 0.58f, 0.41f, 0.03f, new Color(20, 20, 22));
-
-        // páka s protizávažím (bílá koule)
-        var leverPivot = at + Vector3.Up * 0.55f - right * 0.05f;
-        // rameno páky
-        Box(leverPivot + right * (-0.35f) + Vector3.Up * (-0.05f), 0.55f, 0.06f, 0.06f, new Color(60, 60, 65));
-        // protizávaží (koule)
-        mesh.AddBlob(leverPivot + right * (-0.62f) + Vector3.Up * (-0.12f),
-                     new Vector3(0.18f, 0.18f, 0.18f), Color.White, Surface.Plaster, 42);
     }
 
     private static void AddTerrain(MeshBuilder mesh, Terrain terrain, int step)
